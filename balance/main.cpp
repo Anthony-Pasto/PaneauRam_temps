@@ -46,11 +46,17 @@ int main(int argc, char *argv[])
 
     std::array<unsigned char, 18> trame{};
     std::array<unsigned char, 64> tampon{};
+    bool lastKilogrammes = true;
+    char lastTextePoids[32];
+    char lastTexteTare[32];
+    int valeRecu=0;
+    bool erreur=false;
     while (true)
     {
 
-        if (balance.lireRegistre(trame))
+        if (balance.lireRegistre(trame)&& !erreur)
         {
+            valeRecu=0;
             for (int i = 0; i < 18; i++)
             {
                 printf("%02X ", trame[i]);
@@ -157,34 +163,80 @@ int main(int argc, char *argv[])
 
             printf("Tare : %.3f %s\n",
                    tare, kilogrammes ? "kg" : "lb");
-                   
+
+            char textePoids[32];
+            char texteTare[32];
+
+            snprintf(textePoids, sizeof(textePoids), "%.5f", poids);
+            snprintf(texteTare, sizeof(texteTare), "%.5f", tare);
+            if (lastTexteTare != texteTare || lastKilogrammes != kilogrammes || lastTextePoids != textePoids)
+            {
+                lastKilogrammes = kilogrammes;
+                strcpy(lastTextePoids, textePoids);
+                strcpy(lastTexteTare, texteTare);
+                mqtt.envoyer("RAM/BALANCE/ETATS/unite", kilogrammes ? "kg" : "lb");
+                mqtt.envoyer("RAM/BALANCE/ETATS/tare", texteTare);
+                mqtt.envoyer("RAM/BALANCE/ETATS/poids", textePoids);
+                mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
+            }
+        }
+        else{
+            valeRecu++;
+        }
+        if(valeRecu>=3)
+        {
+            valeRecu=0;
+            erreur= true;
+            mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "ON");
+        }
+        if(erreur)
+        {
+            Mqtt::Message message;
+            if (mqtt.recevoir(message))
+            {
+                std::istringstream topic(message.topic);
+                std::string reseau, domaine, categorie, capteur;
+                if (!std::getline(topic, reseau, '/') ||
+                    !std::getline(topic, domaine, '/') ||
+                    !std::getline(topic, categorie, '/') ||
+                    !std::getline(topic, capteur, '/') ||
+                    topic.peek() != std::char_traits<char>::eof() ||
+                    reseau != "RAM")
+                    continue;
+
+                if (domaine == "ALARMES" && categorie == "ACK" && capteur == "ALR_CNX_BAL")
+                {
+                    mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
+                    erreur = false;
+                }
+            }
         }
         const char touche = clavier.kbhit() ? clavier.getch() : '\0';
         if (touche == 'p' || touche == 'P')
         {
             port.write("P", 1);
         }
-        else if(touche == 'c' || touche == 'C')
+        else if (touche == 'c' || touche == 'C')
         {
             port.write("C", 1);
         }
-        else if(touche == 't' || touche == 'T')
+        else if (touche == 't' || touche == 'T')
         {
             port.write("T", 1);
         }
-        else if(touche == 'z' || touche == 'Z')
+        else if (touche == 'z' || touche == 'Z')
         {
             port.write("Z", 1);
         }
-        else if(touche == 's' || touche == 'S')
+        else if (touche == 's' || touche == 'S')
         {
             port.write("S", 1);
         }
-        else if(touche == 'u' || touche == 'U')
+        else if (touche == 'u' || touche == 'U')
         {
             port.write("U", 1);
         }
-        else if(touche == 'x' || touche == 'X')
+        else if (touche == 'x' || touche == 'X')
         {
             port.write("X", 1);
         }
