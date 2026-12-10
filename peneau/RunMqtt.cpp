@@ -10,6 +10,11 @@
 #include <sstream>
 #include <utility>
 
+namespace {
+constexpr char retourAlarmeBalance[] = "RAM/PANNEAU/ETATS/ALR_CNX_BAL";
+constexpr char retourAlarmePowerMeter[] = "RAM/PANNEAU/ETATS/ALR_CNX_POW";
+}
+
 RunMqtt::RunMqtt(RunPID &runPID, Mqtt &mqtt, Panel &panneau)
     : Thread("RunMqtt"), runPID(runPID), mqtt(mqtt), panneau(panneau)
 {
@@ -77,12 +82,18 @@ void RunMqtt::task()
                     }
                     runPID.acquitterAlarme(alarme);
                 }
-                else if (domaine == "ALARMES" && categorie == "BRUT" &&
-                         alarme != Alarme::DebordementGros && alarme != Alarme::DebordementPetit &&
-                         alarme != Alarme::NiveauMaxGros && alarme != Alarme::NiveauMaxPetit &&
+                else if (domaine == "ALARMES" && categorie == "ETATS" &&
+                         (alarme == Alarme::ConnexionBalance || alarme == Alarme::ConnexionPowerMeter) &&
                          (message.contenu == "ON" || message.contenu == "OFF"))
                 {
-                    runPID.actualiserAlarme(alarme, message.contenu == "ON");
+                    const bool active = message.contenu == "ON";
+                    if (active && !runPID.getResultat().alarmesMemorisees[static_cast<std::size_t>(alarme)])
+                    {
+                        const char* retour = alarme == Alarme::ConnexionBalance
+                            ? retourAlarmeBalance : retourAlarmePowerMeter;
+                        mqtt.envoyer(retour, "ON");
+                    }
+                    runPID.actualiserAlarme(alarme, active);
                 }
                 continue;
             }
@@ -160,8 +171,8 @@ void RunMqtt::task()
         publierAlarme(Alarme::DebordementPetit, "RAM/ALARMES/ETATS/ALR_PB_OVF");
         publierAlarme(Alarme::NiveauMaxGros, "RAM/ALARMES/ETATS/ALR_GB_NIV_MAX");
         publierAlarme(Alarme::NiveauMaxPetit, "RAM/ALARMES/ETATS/ALR_PB_NIV_MAX");
-        publierAlarme(Alarme::ConnexionBalance, "RAM/ALARMES/ETATS/ALR_CNX_BAL");
-        publierAlarme(Alarme::ConnexionPowerMeter, "RAM/ALARMES/ETATS/ALR_CNX_POW");
+        publierAlarme(Alarme::ConnexionBalance, retourAlarmeBalance);
+        publierAlarme(Alarme::ConnexionPowerMeter, retourAlarmePowerMeter);
         mqtt.envoyer("RAM/PANNEAU/ETATS/TemperatureActive", resultat.temperatureActive ? "ON" : "OFF");
         mqtt.envoyer("RAM/PANNEAU/ETATS/Mode", resultat.automatique ? "AUTO" : "MANUEL");
         if (resultat.disponible)

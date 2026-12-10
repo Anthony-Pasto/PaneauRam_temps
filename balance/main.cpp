@@ -5,6 +5,7 @@
 #include "balance.h"
 
 #include <cstdio>
+#include <cstring>
 #include <sstream>
 
 int main(int argc, char *argv[])
@@ -37,6 +38,10 @@ int main(int argc, char *argv[])
     {
         std::fprintf(stderr, "Abonnement aux acquittements d’alarme impossible\n");
     }
+     if (!mqtt.abonner("RAM/BALANCE/CMD/+"))
+    {
+        std::fprintf(stderr, "Abonnement aux acquittements d’alarme impossible\n");
+    }
 
     Keyboard clavier;
     Balance balance(port);
@@ -47,16 +52,17 @@ int main(int argc, char *argv[])
     std::array<unsigned char, 18> trame{};
     std::array<unsigned char, 64> tampon{};
     bool lastKilogrammes = true;
-    char lastTextePoids[32];
-    char lastTexteTare[32];
-    int valeRecu=0;
-    bool erreur=false;
+    char lastTextePoids[32]{};
+    char lastTexteTare[32]{};
+    int valeRecu = 0;
+    bool erreur = false;
+    int renvoi=0;
     while (true)
     {
 
-        if (balance.lireRegistre(trame)&& !erreur)
+        if (balance.lireRegistre(trame) && !erreur)
         {
-            valeRecu=0;
+            valeRecu = 0;
             for (int i = 0; i < 18; i++)
             {
                 printf("%02X ", trame[i]);
@@ -169,27 +175,32 @@ int main(int argc, char *argv[])
 
             snprintf(textePoids, sizeof(textePoids), "%.5f", poids);
             snprintf(texteTare, sizeof(texteTare), "%.5f", tare);
-            if (lastTexteTare != texteTare || lastKilogrammes != kilogrammes || lastTextePoids != textePoids)
+            renvoi++;
+            if (std::strcmp(lastTexteTare, texteTare) != 0 ||
+                lastKilogrammes != kilogrammes ||
+                std::strcmp(lastTextePoids, textePoids) != 0 || renvoi>=30)
             {
+                renvoi=0;
                 lastKilogrammes = kilogrammes;
-                strcpy(lastTextePoids, textePoids);
-                strcpy(lastTexteTare, texteTare);
+                memcpy(lastTextePoids, textePoids, sizeof(textePoids));
+                memcpy(lastTexteTare, texteTare, sizeof(texteTare));
                 mqtt.envoyer("RAM/BALANCE/ETATS/unite", kilogrammes ? "kg" : "lb");
                 mqtt.envoyer("RAM/BALANCE/ETATS/tare", texteTare);
                 mqtt.envoyer("RAM/BALANCE/ETATS/poids", textePoids);
                 mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
             }
         }
-        else{
+        else
+        {
             valeRecu++;
         }
-        if(valeRecu>=3)
+        if (valeRecu >= 3)
         {
-            valeRecu=0;
-            erreur= true;
+            valeRecu = 0;
+            erreur = true;
             mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "ON");
         }
-        if(erreur)
+        if (erreur)
         {
             Mqtt::Message message;
             if (mqtt.recevoir(message))
@@ -239,6 +250,10 @@ int main(int argc, char *argv[])
         else if (touche == 'x' || touche == 'X')
         {
             port.write("X", 1);
+        }
+        else if (touche == 'e' || touche == 'E')
+        {
+            erreur = true;
         }
         //
         //

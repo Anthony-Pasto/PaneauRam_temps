@@ -104,11 +104,27 @@ void RunPID::acquitterAlarme(Alarme alarme)
         return;
 
     auto& etat = alarmes[static_cast<std::size_t>(alarme)];
-    if (etat.active || !resultat.fermetureAlarmeConfirmee ||
-        resultat.arretSerie || !resultat.disponible)
+    const bool appareilExterne = alarme == Alarme::ConnexionBalance ||
+                                 alarme == Alarme::ConnexionPowerMeter;
+    // Un appareil externe peut publier OFF en réaction au même ACK.
+    if (etat.verrouillee && (appareilExterne || !etat.active))
+        etat.acquittementRecu = true;
+    terminerAcquittements();
+}
+
+void RunPID::terminerAcquittements()
+{
+    if (!resultat.fermetureAlarmeConfirmee || resultat.arretSerie || !resultat.disponible)
         return;
 
-    etat.verrouillee = false;
+    for (auto& etat : alarmes)
+    {
+        if (etat.acquittementRecu && !etat.active)
+        {
+            etat.verrouillee = false;
+            etat.acquittementRecu = false;
+        }
+    }
     resultat.arretDebordement = std::any_of(alarmes.begin(), alarmes.end(),
         [](const EtatAlarme& autre) { return autre.verrouillee; });
 }
@@ -294,6 +310,7 @@ void RunPID::task()
             cycle.automatique = reglages.automatique &&
                                 !cycle.arretDebordement && !cycle.arretSerie;
             resultat = cycle;
+            terminerAcquittements();
         }
 
     }

@@ -71,7 +71,9 @@ private:
     struct EtatAlarme {
         bool active = false;
         bool verrouillee = false;
+        bool acquittementRecu = false;
     };
+    void terminerAcquittements(); // Appeler avec mutexEtat détenu.
     std::array<EtatAlarme, static_cast<std::size_t>(Alarme::Nombre)> alarmes{};
     // Ce verrou couvre un cycle série complet ou une commande manuelle.
     Panel& panneau;

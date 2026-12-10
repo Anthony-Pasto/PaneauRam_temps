@@ -83,6 +83,12 @@ int main(int argc, char *argv[])
     {
         std::fprintf(stderr, "Abonnement aux acquittements d’alarme impossible\n");
     }
+    if (!mqtt.abonner("RAM/ALARMES/ETATS/ALR_CNX_BAL") ||
+        !mqtt.abonner("RAM/ALARMES/ETATS/ALR_CNX_POW"))
+    {
+        std::fprintf(stderr, "Abonnement aux alarmes des appareils impossible\n");
+        return 1;
+    }
   
 
     Panel panneau(delaiReponseMs);
