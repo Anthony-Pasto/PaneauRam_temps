@@ -1,1 +1,10 @@
-.venv
+*.venv
+*.o
+*.d
+panneau
+panneau-armhf
+panneau-armhf-stretch
+*.csv
+powermeteur
+balance
+melangeur

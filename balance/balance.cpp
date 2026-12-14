@@ -65,6 +65,5 @@ void Balance::update()
 
 PowerMeterReading Balance::getReading()
 {
-  
-    
+    return partage;
 }

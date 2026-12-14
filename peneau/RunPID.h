@@ -80,7 +80,7 @@ private:
     std::mutex& mutexPanneau;
 
     Pid pidGros{2.5, 0.23, 1.2, 0.0, 100.0};
-    Pid pidPetit{1.1, 0.17, 0.5, 0.0, 100.0};
+    Pid pidPetit{2.10, 0.13, 0.85, 0.0, 100.0};
     Pid pidTemperature{18.0, 0.25, 5.0, -100.0, 100.0};
 
     mutable std::mutex mutexEtat;

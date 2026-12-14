@@ -255,34 +255,6 @@ int main(int argc, char *argv[])
         {
             erreur = true;
         }
-        //
-        //
-        //
-        //
-        //
-        // std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        /*int n = port.readBytes(tampon.data(), tampon.size(), 1000);
-
-      if (n < 0)
-      {
-          printf("Erreur : %s\n", port.lastError());
-          break;
-      }
-
-      if (n == 0)
-      {
-          printf("Aucune donnee recue\n");
-          continue;
-      }
-
-      printf("Recu %d octets : ", n);
-
-      for (int i = 0; i < n; i++)
-      {
-          printf("%02X ", tampon[i]);
-      }
-
-      printf("\n");
-      fflush(stdout);*/
+        
     }
 }
