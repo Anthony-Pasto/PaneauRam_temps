@@ -11,11 +11,17 @@
 #include <climits>
 #include <mutex>
 #include <string>
+#include <unistd.h>
 
-static void effacerEcran()
+static void afficherEntete(bool terminal)
 {
-    std::printf("\033[3J\033[H\033[2J");
-    std::fflush(stdout);
+    if (terminal)
+        std::fputs("\033[H\033[2J\033[1;36m", stdout);
+    std::puts("+----------------------------------------------------------+\n"
+              "  RAM / CONTRÔLE DES BASSINS\n"
+              "+----------------------------------------------------------+");
+    if (terminal)
+        std::fputs("\033[0m", stdout);
 }
 
 static double bornerPourcentage(double valeur)
@@ -35,17 +41,15 @@ static void afficherBarre(const char *titre, double valeur, double consigne)
     int remplissage = static_cast<int>((valeur / 100.0) * 20.0 + 0.5);
     int marqueConsigne = static_cast<int>((consigne / 100.0) * 20.0 + 0.5);
 
-    std::printf("%-12s [", titre);
-    for (int i = 0; i < 20; ++i)
+    std::printf("  %-12s [", titre);
+    for (int i = 0; i <= 20; ++i)
     {
         if (i == marqueConsigne)
-            std::printf("|");
-        else if (i < remplissage)
-            std::printf("#");
-        else
-            std::printf("-");
+            std::putchar('|');
+        if (i < 20)
+            std::putchar(i < remplissage ? '=' : '.');
     }
-    std::printf("] %3.0f%%  consigne %3.0f%%\n", valeur, consigne);
+    std::printf("]  %3.0f %%   Cible %3.0f %%\n", valeur, consigne);
 }
 
 static const std::string TOPIC_POMPE = "RAM/PANNEAU/ETATS/Pompe";
@@ -60,7 +64,7 @@ int main(int argc, char *argv[])
         const long delai = std::strtol(argv[2], &fin, 10);
         if (fin == argv[2] || *fin != '\0' || delai <= 0 || delai >= INT_MAX)
         {
-            std::fprintf(stderr, "Délai série invalide : %s\n", argv[2]);
+            std::fprintf(stderr, "[PANNEAU] Délai série invalide : %s\n", argv[2]);
             return 1;
         }
         delaiReponseMs = static_cast<int>(delai);
@@ -72,21 +76,21 @@ int main(int argc, char *argv[])
     Mqtt mqtt;
     if (!mqtt.connecter("172.17.15.112", 1883))
     {
-        printf("Erreur MQTT : connexion impossible\n");
+        std::puts("[PANNEAU] Connexion MQTT impossible.");
         return 1;
     }
     if (!mqtt.abonner("RAM/+/CMD/#"))
     {
-        std::fprintf(stderr, "Abonnement MQTT impossible\n");
+        std::fprintf(stderr, "[PANNEAU] Abonnement aux commandes MQTT impossible.\n");
     }
     if (!mqtt.abonner("RAM/ALARMES/ACK/+"))
     {
-        std::fprintf(stderr, "Abonnement aux acquittements d’alarme impossible\n");
+        std::fprintf(stderr, "[PANNEAU] Abonnement aux acquittements d’alarme impossible.\n");
     }
     if (!mqtt.abonner("RAM/ALARMES/ETATS/ALR_CNX_BAL") ||
         !mqtt.abonner("RAM/ALARMES/ETATS/ALR_CNX_POW"))
     {
-        std::fprintf(stderr, "Abonnement aux alarmes des appareils impossible\n");
+        std::fprintf(stderr, "[PANNEAU] Abonnement aux alarmes des appareils impossible.\n");
         return 1;
     }
   
@@ -94,7 +98,7 @@ int main(int argc, char *argv[])
     Panel panneau(delaiReponseMs);
     if (!panneau.open(portSerie))
     {
-        std::fprintf(stderr, "Erreur d'ouverture du port %s : %s\n", portSerie, panneau.lastError());
+        std::fprintf(stderr, "[PANNEAU] Port série %s : %s\n", portSerie, panneau.lastError());
         mqtt.deconnecter();
         return 1;
     }
@@ -122,7 +126,7 @@ int main(int argc, char *argv[])
         ouvertureEauChaude = 0.0;
         ouvertureEauFroide = 0.0;
         if (!ok)
-            std::fprintf(stderr, "Erreur de fermeture du panneau : %s\n", panneau.lastError());
+            std::fprintf(stderr, "[PANNEAU] Fermeture des sorties : %s\n", panneau.lastError());
         return ok;
     };
 
@@ -163,13 +167,24 @@ int main(int argc, char *argv[])
     auto prochainAffichage = Horloge::now();
     std::string erreurPanneau;
 
-    std::printf("\033[?25l");
-    effacerEcran();
+    const bool terminal = isatty(STDOUT_FILENO);
+    const char *cyan = terminal ? "\033[1;36m" : "";
+    const char *vert = terminal ? "\033[1;32m" : "";
+    const char *jaune = terminal ? "\033[1;33m" : "";
+    const char *rouge = terminal ? "\033[1;31m" : "";
+    const char *normal = terminal ? "\033[0m" : "";
+    if (terminal)
+    {
+        // Écrire le tableau de bord en une seule fois à chaque rafraîchissement.
+        std::setvbuf(stdout, nullptr, _IOFBF, BUFSIZ);
+        std::fputs("\033[?25l", stdout);
+    }
+    afficherEntete(terminal);
 
     PidLog pidLog;
     if (!pidLog.isOpen())
     {
-        printf("Attention : impossible de creer les trois fichiers PID CSV\n");
+        std::printf("  %sImpossible de créer les fichiers PID CSV.%s\n", jaune, normal);
     }
 
     while (true)
@@ -192,8 +207,13 @@ int main(int argc, char *argv[])
 
             if (!resultat.disponible)
             {
-                effacerEcran();
-                std::fprintf(stderr, "Défaut série : %s\n",
+                afficherEntete(terminal);
+                std::printf("\n  %sDÉFAUT SÉRIE%s\n  %s\n\n  [Q] Quitter\n",
+                            rouge, normal, resultat.sortiesFermees
+                                ? "Fermeture des sorties confirmée."
+                                : "Fermeture des sorties non confirmée.");
+                std::fflush(stdout);
+                std::fprintf(stderr, "  Détail : %s\n",
                              resultat.erreur.c_str());
             }
             else
@@ -218,10 +238,12 @@ int main(int argc, char *argv[])
                 ouvertureEauFroide = 0.0;
             }
             runMqttThread.prendreMisesAJour(valeurs);
-            effacerEcran();
-            std::puts(resultat.fermetureAlarmeConfirmee
-                          ? "Panneau bloqué : rétablir le défaut, puis acquitter chaque alarme."
-                          : "Panneau bloqué : fermeture des sorties en cours.");
+            afficherEntete(terminal);
+            std::printf("\n  %sPANNEAU BLOQUÉ%s\n"
+                        "  %s\n\n  [Q] Quitter\n", rouge, normal,
+                        resultat.fermetureAlarmeConfirmee
+                            ? "Corrigez le défaut, puis acquittez chaque alarme."
+                            : "Fermeture des sorties en cours.");
             std::fflush(stdout);
             continue;
         }
@@ -465,7 +487,9 @@ int main(int argc, char *argv[])
                 // Ouverture manuelle des valves
                 passerEnManuel();
                 double ouverture = 0.0;
-                printf("Ouverture manuelle (0-100) : ");
+                afficherEntete(terminal);
+                std::fputs("\n  Vanne du gros bassin\n  Ouverture (0 à 100 %) : ", stdout);
+                std::fflush(stdout);
                 if (scanf("%lf", &ouverture) == 1)
                 {
                     ouverture = bornerPourcentage(ouverture);
@@ -476,7 +500,8 @@ int main(int argc, char *argv[])
                     panneau.setValve(Valve::LargeTank, ouverture);
                     ouvertureGrandManuelle = ouverture;
                 }
-                printf("Appuyez sur Entrée pour continuer...");
+                std::fputs("\n  [Entrée] Revenir au tableau de bord", stdout);
+                std::fflush(stdout);
                 getchar(); // Pour consommer le '\n' restant
                 getchar();
             }
@@ -485,7 +510,9 @@ int main(int argc, char *argv[])
                 // Ouverture manuelle des valves
                 passerEnManuel();
                 double ouverture = 0.0;
-                printf("Ouverture manuelle (0-100) : ");
+                afficherEntete(terminal);
+                std::fputs("\n  Vanne du petit bassin\n  Ouverture (0 à 100 %) : ", stdout);
+                std::fflush(stdout);
                 if (scanf("%lf", &ouverture) == 1)
                 {
                     ouverture = bornerPourcentage(ouverture);
@@ -496,7 +523,8 @@ int main(int argc, char *argv[])
                     panneau.setValve(Valve::SmallTank, ouverture);
                     ouverturePetitManuelle = ouverture;
                 }
-                printf("Appuyez sur Entrée pour continuer...");
+                std::fputs("\n  [Entrée] Revenir au tableau de bord", stdout);
+                std::fflush(stdout);
                 getchar(); // Pour consommer le '\n' restant
                 getchar();
             }
@@ -531,8 +559,8 @@ int main(int argc, char *argv[])
 #
         if (!resultat.disponible)
         {
-            effacerEcran();
-            std::puts("En attente de la première lecture du panneau...");
+            afficherEntete(terminal);
+            std::puts("\n  En attente de la première lecture du panneau...\n\n  [Q] Quitter");
             std::fflush(stdout);
             continue;
         }
@@ -559,49 +587,36 @@ int main(int argc, char *argv[])
             resultat.petit.p, resultat.petit.i, resultat.petit.d,
             resultat.temperature.p, resultat.temperature.i, resultat.temperature.d);
 
-        effacerEcran();
-        // fait par ai
-        std::printf("\033[1;36m+============================================================+\033[0m\n");
-        std::printf("\033[1;36m|                 PANNEAU RAM - CONTROLE                     |\033[0m\n");
-        std::printf("\033[1;36m+============================================================+\033[0m\n");
+        afficherEntete(terminal);
+        std::printf("  Mode  %s%-11s%s    Pompe  %s%s%s\n",
+                    reglages.automatique ? vert : jaune,
+                    reglages.automatique ? "AUTOMATIQUE" : "MANUEL", normal,
+                    pompeEnMarche ? vert : "",
+                    pompeEnMarche ? "EN MARCHE" : "ARRÊTÉE", normal);
+        std::printf("  Régulation de température  %s%-8s%s   Débordement  %sNORMAL%s\n",
+                    reglages.temperatureActive ? vert : "",
+                    reglages.temperatureActive ? "ACTIVE" : "INACTIVE", normal, vert, normal);
 
-        std::printf(" MODE : \033[1;%sm%-12s\033[0m",
-                    reglages.automatique ? "32" : "33",
-                    reglages.automatique ? "AUTOMATIQUE" : "MANUEL");
-        std::printf(" POMPE : \033[1;%sm%-3s\033[0m\n",
-                    pompeEnMarche ? "32" : "31",
-                    pompeEnMarche ? "ON" : "OFF");
-
-        std::printf(" TEMPERATURE : \033[1;%sm%-3s\033[0m",
-                    reglages.temperatureActive ? "32" : "31",
-                    reglages.temperatureActive ? "ON" : "OFF");
-        std::printf(" DEBORDEMENT : ");
-        if (debordement)
-            std::printf("\033[1;31mALERTE\033[0m\n");
-        else
-            std::printf("\033[1;32mNORMAL\033[0m\n");
-
-        std::printf("\n--- NIVEAUX ET CONSIGNES ----------------------------------\n");
+        std::printf("\n  %sNIVEAUX DES BASSINS%s\n", cyan, normal);
         afficherBarre("Gros bassin", lecture.niveauGrosBassin, reglages.consigneGros);
         afficherBarre("Petit bassin", lecture.niveauPetitBassin, reglages.consignePetit);
-        std::printf("     Grand valve = %3.0f %%   |   Petit valve = %3.0f %%\n",
+        std::printf("  Ouverture des vannes   Gros %3.0f %%   Petit %3.0f %%\n",
                     ouvertureGros, ouverturePetit);
 
-        std::printf("\n--- TEMPERATURE PETIT BASSIN -----------------------------\n");
-        std::printf("  Actuelle : %3.0f C   Cible : %3.0f C\n",
+        std::printf("\n  %sTEMPÉRATURE DU PETIT BASSIN%s\n", cyan, normal);
+        std::printf("  Mesure %3.0f °C   Cible %3.0f °C\n",
                     lecture.temperaturePetitBassin, reglages.consigneTemperature);
-        std::printf("  Eau chaude : %3.0f %%   Eau froide : %3.0f %%\n",
+        std::printf("  Vannes   Eau chaude %3.0f %%   Eau froide %3.0f %%\n",
                     ouvertureEauChaude, ouvertureEauFroide);
 
-        std::printf("\n--- COMMANDE ------------------------------------------------\n");
-        const char *nomCible = "NIV. GROS";
+        std::printf("\n  %sCOMMANDES%s\n", cyan, normal);
+        const char *nomCible = "Niveau gros bassin";
         if (cible == Cible::NiveauPetit)
-            nomCible = "NIV. PETIT";
+            nomCible = "Niveau petit bassin";
         if (cible == Cible::TempPetit)
-            nomCible = "TEMP PETIT";
-        std::printf("  Cible : %-12s Valeur saisie : %s\n",
-                    nomCible,
-                    saisie.empty() ? "---" : saisie.c_str());
+            nomCible = "Temp. petit bassin";
+        std::printf("  Consigne [%s]   Saisie [%s]\n",
+                    nomCible, saisie.empty() ? "—" : saisie.c_str());
 
         const char *nomValve = "GROS";
         if (valveManuelle == ValveManuelle::Petit)
@@ -611,21 +626,12 @@ int main(int argc, char *argv[])
         if (valveManuelle == ValveManuelle::Froide)
             nomValve = "EAU FROIDE";
 
-        std::printf("  Valve manuelle : %-10s  [1 Gros] [2 Petit] [3 Chaude] [4 Froide]\n",
-                    nomValve);
-        std::printf("  Ouvertures : G %3.0f%% | P %3.0f%% | Chaude %3.0f%% | Froide %3.0f%%\n",
-                    ouvertureGrandManuelle,
-                    ouverturePetitManuelle,
-                    ouvertureEauChaude,
-                    ouvertureEauFroide);
-
-        std::printf("\n--- TOUCHES -------------------------------------------------\n");
-        std::printf("  G/S Niveaux  |  U Temperature  |  T Activer temperature\n");
-        std::printf("  0-100 + Entree : appliquer  |  A Auto  |  M Manuel\n");
-        std::printf("  P Pompe  |  H Chaude  |  F Froide  |  +/- Ouvrir/Fermer 10%%\n");
-        std::printf("  O Arret complet  |  Q Quitter\n");
-        std::printf("\033[1;36m+============================================================+\033[0m\n");
-        // fait par ai
+        std::printf("  Vanne sélectionnée [%s]\n", nomValve);
+        std::puts("  [G/S] Niveaux   [U] Température   [Entrée] Appliquer\n"
+                  "  [A/M] Auto/Manuel   [P] Pompe   [T] Régulation\n"
+                  "  [1] Gros  [2] Petit  [3] Chaude  [4] Froide  [+/-] Pas de 10 %\n"
+                  "  [L/J] Saisir une ouverture   [H/F] Eau chaude/froide\n"
+                  "  [O] Arrêt complet   [Q] Quitter");
         std::fflush(stdout);
     }
 
@@ -638,9 +644,10 @@ int main(int argc, char *argv[])
     panneau.close();
     mqtt.deconnecter();
 
-    std::printf("\033[?25h");
+    if (terminal)
+        std::fputs("\033[?25h", stdout);
     std::fflush(stdout);
     if (!erreurPanneau.empty())
-        std::fprintf(stderr, "Erreur RunPID sur %s : %s\n", portSerie, erreurPanneau.c_str());
+        std::fprintf(stderr, "[PANNEAU] Défaut série sur %s : %s\n", portSerie, erreurPanneau.c_str());
     return erreurPanneau.empty() && sortiesFermees ? 0 : 1;
 }

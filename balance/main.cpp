@@ -7,12 +7,13 @@
 #include <cstdio>
 #include <cstring>
 #include <sstream>
+#include <unistd.h>
 
 int main(int argc, char *argv[])
 {
     if (argc != 2)
     {
-        std::fprintf(stderr, "Usage : %s /dev/ttyUSB0\n", argv[0]);
+        std::fprintf(stderr, "[BALANCE] Utilisation : %s /dev/ttyUSB0\n", argv[0]);
         return 1;
     }
     SerialPort port;
@@ -21,7 +22,7 @@ int main(int argc, char *argv[])
 
     if (!port.open(argv[1], debit, parite, 7))
     {
-        std::fprintf(stderr, "Erreur série sur %s : %s\n",
+        std::fprintf(stderr, "[BALANCE] Port série %s : %s\n",
                      argv[1], port.lastError());
         return 1;
     }
@@ -30,21 +31,39 @@ int main(int argc, char *argv[])
 
     if (!mqtt.connecter("172.17.15.112", 1883))
     {
-        printf("Erreur MQTT : connexion impossible\n");
+        std::puts("[BALANCE] Connexion MQTT impossible.");
         return 1;
     }
 
     if (!mqtt.abonner("RAM/ALARMES/ACK/+"))
     {
-        std::fprintf(stderr, "Abonnement aux acquittements d’alarme impossible\n");
+        std::fprintf(stderr, "[BALANCE] Abonnement aux acquittements d’alarme impossible.\n");
     }
      if (!mqtt.abonner("RAM/BALANCE/CMD/+"))
     {
-        std::fprintf(stderr, "Abonnement aux acquittements d’alarme impossible\n");
+        std::fprintf(stderr, "[BALANCE] Abonnement aux commandes MQTT impossible.\n");
     }
 
     Keyboard clavier;
     Balance balance(port);
+
+    const bool terminal = isatty(STDOUT_FILENO);
+    if (terminal)
+        std::setvbuf(stdout, nullptr, _IOFBF, BUFSIZ);
+    const char *effacer = terminal ? "\033[H\033[2J" : "";
+    const char *cyan = terminal ? "\033[1;36m" : "";
+    const char *jaune = terminal ? "\033[1;33m" : "";
+    const char *rouge = terminal ? "\033[1;31m" : "";
+    const char *normal = terminal ? "\033[0m" : "";
+    const char *titre =
+        "+----------------------------------------------------------+\n"
+        "  RAM / BALANCE\n"
+        "+----------------------------------------------------------+\n";
+    const char *touches = "\n  [P C T Z S U X] Commandes série   [E] Simuler une panne\n";
+    std::printf("%s%s%s%s\n  En attente de la première pesée...\n%s",
+                effacer, cyan, titre, normal, touches);
+    std::fflush(stdout);
+
     int perdu = 0;
     bool active = true;
     bool panneSimulee = false;
@@ -56,6 +75,7 @@ int main(int argc, char *argv[])
     char lastTexteTare[32]{};
     int valeRecu = 0;
     bool erreur = false;
+    bool alarmeAffichee = false;
     int renvoi=0;
     while (true)
     {
@@ -63,18 +83,6 @@ int main(int argc, char *argv[])
         if (balance.lireRegistre(trame) && !erreur)
         {
             valeRecu = 0;
-            for (int i = 0; i < 18; i++)
-            {
-                printf("%02X ", trame[i]);
-            }
-
-            printf("\n");
-
-            if (trame[0] == 0x02)
-            {
-                printf("OK");
-                printf("\n");
-            }
             unsigned char etatA = trame[1];
             unsigned char etatB = trame[2];
             unsigned char etatC = trame[3];
@@ -92,22 +100,6 @@ int main(int argc, char *argv[])
 
             // Mot C
             bool impression = etatC & 0b00001000;
-            printf("Decimal : %d\n"
-                   "Increment : %d\n"
-                   "Net : %d\n"
-                   "Negatif : %d\n"
-                   "Surcapacite : %d\n"
-                   "Mouvement : %d\n"
-                   "Kilogrammes : %d\n"
-                   "Impression : %d\n",
-                   decimal,
-                   increment,
-                   net,
-                   negatif,
-                   surcapacite,
-                   mouvement,
-                   kilogrammes,
-                   impression);
 
             double poids = 0;
             double tare = 0;
@@ -150,6 +142,9 @@ int main(int argc, char *argv[])
                 facteur = 0.001;
                 break;
             default:
+                std::printf("%s%s%s%s\n  %sCode décimal %d non pris en charge.%s\n%s",
+                            effacer, cyan, titre, normal, jaune, decimal, normal, touches);
+                std::fflush(stdout);
                 continue;
             }
 
@@ -163,12 +158,23 @@ int main(int argc, char *argv[])
                 poids = -poids;
             }
 
-            // Affichage
-            printf("Poids : %.3f %s\n",
-                   poids, kilogrammes ? "kg" : "lb");
-
-            printf("Tare : %.3f %s\n",
-                   tare, kilogrammes ? "kg" : "lb");
+            const char *unite = kilogrammes ? "kg" : "lb";
+            std::printf("%s%s%s%s\n", effacer, cyan, titre, normal);
+            std::printf("  Poids  %s%10.3f %s%s       Tare  %10.3f %s\n",
+                        cyan, poids, unite, normal, tare, unite);
+            std::printf("  Mesure %s   |   %s%s%s\n",
+                        net ? "nette" : "brute", mouvement ? jaune : "",
+                        mouvement ? "En mouvement" : "Stable", normal);
+            if (surcapacite)
+                std::printf("  %sSURCAPACITÉ%s\n", rouge, normal);
+            std::printf("\n  %sDIAGNOSTIC SÉRIE%s\n", cyan, normal);
+            std::printf("  Code décimal : %d   Incrément : %d   Impression : %s\n",
+                        decimal, increment, impression ? "Oui" : "Non");
+            std::fputs("  Dernière trame\n  ", stdout);
+            for (unsigned char octet : trame)
+                std::printf("%02X ", static_cast<unsigned int>(octet));
+            std::printf("\n%s", touches);
+            std::fflush(stdout);
 
             char textePoids[32];
             char texteTare[32];
@@ -202,6 +208,14 @@ int main(int argc, char *argv[])
         }
         if (erreur)
         {
+            if (!alarmeAffichee)
+            {
+                std::printf("%s%s%s%s\n  %sDÉFAUT DE LIAISON%s\n"
+                            "  En attente d’un acquittement MQTT.\n%s",
+                            effacer, cyan, titre, normal, rouge, normal, touches);
+                std::fflush(stdout);
+                alarmeAffichee = true;
+            }
             Mqtt::Message message;
             if (mqtt.recevoir(message))
             {
@@ -219,6 +233,10 @@ int main(int argc, char *argv[])
                 {
                     mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
                     erreur = false;
+                    alarmeAffichee = false;
+                    std::printf("%s%s%s%s\n  En attente d’une nouvelle pesée...\n%s",
+                                effacer, cyan, titre, normal, touches);
+                    std::fflush(stdout);
                 }
             }
         }
