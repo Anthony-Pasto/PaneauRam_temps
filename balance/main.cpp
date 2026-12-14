@@ -1,13 +1,24 @@
 #include "Keyboard.h"
 #include "Mqtt.h"
 #include "SerialPort.h"
-#include <chrono>
 #include "balance.h"
 
+#include <cctype>
 #include <cstdio>
-#include <cstring>
-#include <sstream>
+#include <string>
 #include <unistd.h>
+
+static double lireNombre(const std::array<unsigned char, 18> &trame, int debut)
+{
+    double nombre = 0;
+    for (int i = debut; i < debut + 6; ++i)
+    {
+        const unsigned char chiffre = trame[i];
+        if (chiffre >= '0' && chiffre <= '9')
+            nombre = nombre * 10 + (chiffre - '0');
+    }
+    return nombre;
+}
 
 int main(int argc, char *argv[])
 {
@@ -39,13 +50,12 @@ int main(int argc, char *argv[])
     {
         std::fprintf(stderr, "[BALANCE] Abonnement aux acquittements d’alarme impossible.\n");
     }
-     if (!mqtt.abonner("RAM/BALANCE/CMD/+"))
+    if (!mqtt.abonner("RAM/BALANCE/CMD/+"))
     {
         std::fprintf(stderr, "[BALANCE] Abonnement aux commandes MQTT impossible.\n");
     }
 
     Keyboard clavier;
-    Balance balance(port);
 
     const bool terminal = isatty(STDOUT_FILENO);
     if (terminal)
@@ -64,99 +74,42 @@ int main(int argc, char *argv[])
                 effacer, cyan, titre, normal, touches);
     std::fflush(stdout);
 
-    int perdu = 0;
-    bool active = true;
-    bool panneSimulee = false;
-
     std::array<unsigned char, 18> trame{};
-    std::array<unsigned char, 64> tampon{};
-    bool lastKilogrammes = true;
-    char lastTextePoids[32]{};
-    char lastTexteTare[32]{};
-    int valeRecu = 0;
+    const double facteurs[] = {10.0, 1.0, 0.1, 0.01, 0.001};
+    bool dernierKilogrammes = true;
+    std::string dernierPoids;
+    std::string derniereTare;
+    int lecturesPerdues = 0;
     bool erreur = false;
     bool alarmeAffichee = false;
-    int renvoi=0;
+    int renvoi = 0;
     while (true)
     {
-
-        if (balance.lireRegistre(trame) && !erreur)
+        if (lireTrameBalance(port, trame) && !erreur)
         {
-            valeRecu = 0;
-            unsigned char etatA = trame[1];
-            unsigned char etatB = trame[2];
-            unsigned char etatC = trame[3];
+            lecturesPerdues = 0;
+            const int decimal = trame[1] & 0x07;
+            const int increment = (trame[1] & 0x18) >> 3;
+            const bool net = trame[2] & 0x01;
+            const bool negatif = trame[2] & 0x02;
+            const bool surcapacite = trame[2] & 0x04;
+            const bool mouvement = trame[2] & 0x08;
+            const bool kilogrammes = trame[2] & 0x10;
+            const bool impression = trame[3] & 0x08;
 
-            // Mot A
-            int decimal = etatA & 0b00000111;
-            int increment = (etatA & 0b00011000) >> 3;
-
-            // Mot B
-            bool net = etatB & 0b00000001;
-            bool negatif = etatB & 0b00000010;
-            bool surcapacite = etatB & 0b00000100;
-            bool mouvement = etatB & 0b00001000;
-            bool kilogrammes = etatB & 0b00010000;
-
-            // Mot C
-            bool impression = etatC & 0b00001000;
-
-            double poids = 0;
-            double tare = 0;
-            double facteur = 1;
-
-            // Conversion du poids ASCII
-            for (int i = 4; i <= 9; i++)
+            if (decimal < 1 || decimal > 5)
             {
-                if (trame[i] >= '0' && trame[i] <= '9')
-                {
-                    poids = poids * 10 + (trame[i] - '0');
-                }
-            }
-
-            // Conversion de la tare ASCII
-            for (int i = 10; i <= 15; i++)
-            {
-                if (trame[i] >= '0' && trame[i] <= '9')
-                {
-                    tare = tare * 10 + (trame[i] - '0');
-                }
-            }
-
-            // Position de la virgule
-            switch (decimal)
-            {
-            case 1:
-                facteur = 10.0;
-                break;
-            case 2:
-                facteur = 1.0;
-                break;
-            case 3:
-                facteur = 0.1;
-                break;
-            case 4:
-                facteur = 0.01;
-                break;
-            case 5:
-                facteur = 0.001;
-                break;
-            default:
                 std::printf("%s%s%s%s\n  %sCode décimal %d non pris en charge.%s\n%s",
                             effacer, cyan, titre, normal, jaune, decimal, normal, touches);
                 std::fflush(stdout);
                 continue;
             }
 
-            // Application des décimales
-            poids *= facteur;
-            tare *= facteur;
-
-            // Application du signe
+            const double facteur = facteurs[decimal - 1];
+            double poids = lireNombre(trame, 4) * facteur;
+            const double tare = lireNombre(trame, 10) * facteur;
             if (negatif)
-            {
                 poids = -poids;
-            }
 
             const char *unite = kilogrammes ? "kg" : "lb";
             std::printf("%s%s%s%s\n", effacer, cyan, titre, normal);
@@ -179,18 +132,17 @@ int main(int argc, char *argv[])
             char textePoids[32];
             char texteTare[32];
 
-            snprintf(textePoids, sizeof(textePoids), "%.5f", poids);
-            snprintf(texteTare, sizeof(texteTare), "%.5f", tare);
-            renvoi++;
-            if (std::strcmp(lastTexteTare, texteTare) != 0 ||
-                lastKilogrammes != kilogrammes ||
-                std::strcmp(lastTextePoids, textePoids) != 0 || renvoi>=30)
+            std::snprintf(textePoids, sizeof textePoids, "%.5f", poids);
+            std::snprintf(texteTare, sizeof texteTare, "%.5f", tare);
+            ++renvoi;
+            if (dernierPoids != textePoids || derniereTare != texteTare ||
+                dernierKilogrammes != kilogrammes || renvoi >= 30)
             {
-                renvoi=0;
-                lastKilogrammes = kilogrammes;
-                memcpy(lastTextePoids, textePoids, sizeof(textePoids));
-                memcpy(lastTexteTare, texteTare, sizeof(texteTare));
-                mqtt.envoyer("RAM/BALANCE/ETATS/unite", kilogrammes ? "kg" : "lb");
+                renvoi = 0;
+                dernierKilogrammes = kilogrammes;
+                dernierPoids = textePoids;
+                derniereTare = texteTare;
+                mqtt.envoyer("RAM/BALANCE/ETATS/unite", unite);
                 mqtt.envoyer("RAM/BALANCE/ETATS/tare", texteTare);
                 mqtt.envoyer("RAM/BALANCE/ETATS/poids", textePoids);
                 mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
@@ -198,11 +150,11 @@ int main(int argc, char *argv[])
         }
         else
         {
-            valeRecu++;
+            ++lecturesPerdues;
         }
-        if (valeRecu >= 3)
+        if (lecturesPerdues >= 3)
         {
-            valeRecu = 0;
+            lecturesPerdues = 0;
             erreur = true;
             mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "ON");
         }
@@ -217,62 +169,32 @@ int main(int argc, char *argv[])
                 alarmeAffichee = true;
             }
             Mqtt::Message message;
-            if (mqtt.recevoir(message))
+            if (mqtt.recevoir(message) && message.topic == "RAM/ALARMES/ACK/ALR_CNX_BAL")
             {
-                std::istringstream topic(message.topic);
-                std::string reseau, domaine, categorie, capteur;
-                if (!std::getline(topic, reseau, '/') ||
-                    !std::getline(topic, domaine, '/') ||
-                    !std::getline(topic, categorie, '/') ||
-                    !std::getline(topic, capteur, '/') ||
-                    topic.peek() != std::char_traits<char>::eof() ||
-                    reseau != "RAM")
-                    continue;
-
-                if (domaine == "ALARMES" && categorie == "ACK" && capteur == "ALR_CNX_BAL")
-                {
-                    mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
-                    erreur = false;
-                    alarmeAffichee = false;
-                    std::printf("%s%s%s%s\n  En attente d’une nouvelle pesée...\n%s",
-                                effacer, cyan, titre, normal, touches);
-                    std::fflush(stdout);
-                }
+                mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
+                erreur = false;
+                alarmeAffichee = false;
+                std::printf("%s%s%s%s\n  En attente d’une nouvelle pesée...\n%s",
+                            effacer, cyan, titre, normal, touches);
+                std::fflush(stdout);
             }
         }
-        const char touche = clavier.kbhit() ? clavier.getch() : '\0';
-        if (touche == 'p' || touche == 'P')
+        const unsigned char toucheBrute = clavier.kbhit() ? clavier.getch() : '\0';
+        const char touche = static_cast<char>(std::toupper(toucheBrute));
+        switch (touche)
         {
-            port.write("P", 1);
-        }
-        else if (touche == 'c' || touche == 'C')
-        {
-            port.write("C", 1);
-        }
-        else if (touche == 't' || touche == 'T')
-        {
-            port.write("T", 1);
-        }
-        else if (touche == 'z' || touche == 'Z')
-        {
-            port.write("Z", 1);
-        }
-        else if (touche == 's' || touche == 'S')
-        {
-            port.write("S", 1);
-        }
-        else if (touche == 'u' || touche == 'U')
-        {
-            port.write("U", 1);
-        }
-        else if (touche == 'x' || touche == 'X')
-        {
-            port.write("X", 1);
-        }
-        else if (touche == 'e' || touche == 'E')
-        {
+        case 'P':
+        case 'C':
+        case 'T':
+        case 'Z':
+        case 'S':
+        case 'U':
+        case 'X':
+            port.write(&touche, 1);
+            break;
+        case 'E':
             erreur = true;
+            break;
         }
-        
     }
 }

@@ -2,11 +2,8 @@
 #include "Mqtt.h"
 #include "PowerMeter.h"
 #include "SerialPort.h"
-#include <chrono>
-#include <thread>
 
 #include <cstdio>
-#include <sstream>
 #include <unistd.h>
 
 int main(int argc, char *argv[])
@@ -42,7 +39,6 @@ int main(int argc, char *argv[])
         std::fprintf(stderr, "[COMPTEUR] Abonnement aux acquittements d’alarme impossible.\n");
     }
 
-    PowerMeter compte(port);
     Keyboard clavier;
     int perdu = 0;
     bool active = true;
@@ -69,7 +65,8 @@ int main(int argc, char *argv[])
     while (true)
     {
         const char touche = clavier.kbhit() ? clavier.getch() : '\0';
-        if (touche == 'p' || touche == 'P')
+        const bool basculerPanne = touche == 'p' || touche == 'P';
+        if (basculerPanne)
         {
             panneSimulee = !panneSimulee;
             if (panneSimulee)
@@ -79,8 +76,7 @@ int main(int argc, char *argv[])
         PowerMeterReading lecture;
         if (!panneSimulee)
         {
-            compte.update();
-            lecture = compte.getReading();
+            lecture = lireCompteur(port);
 
             if (lecture.connexion && active)
             {
@@ -101,7 +97,7 @@ int main(int argc, char *argv[])
             }
         }
 
-        if (!panneSimulee || touche == 'p' || touche == 'P')
+        if (!panneSimulee || basculerPanne)
         {
             std::printf("%s%s%s%s\n", effacer, cyan, titre, normal);
             if (panneSimulee)
@@ -134,7 +130,7 @@ int main(int argc, char *argv[])
             std::fflush(stdout);
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        usleep(200 * 1000);
         if (perdu >= 3)
         {
             perdu = 0;
@@ -144,23 +140,10 @@ int main(int argc, char *argv[])
         if (!active)
         {
             Mqtt::Message message;
-            if (mqtt.recevoir(message))
+            if (mqtt.recevoir(message) && message.topic == "RAM/ALARMES/ACK/ALR_CNX_POW")
             {
-                std::istringstream topic(message.topic);
-                std::string reseau, domaine, categorie, capteur;
-                if (!std::getline(topic, reseau, '/') ||
-                    !std::getline(topic, domaine, '/') ||
-                    !std::getline(topic, categorie, '/') ||
-                    !std::getline(topic, capteur, '/') ||
-                    topic.peek() != std::char_traits<char>::eof() ||
-                    reseau != "RAM")
-                    continue;
-
-                if (domaine == "ALARMES" && categorie == "ACK" && capteur == "ALR_CNX_POW")
-                {
-                    mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_POW", "OFF");
-                    active = true;
-                }
+                mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_POW", "OFF");
+                active = true;
             }
         }
     }

@@ -5,6 +5,7 @@
 #include "RunPID.h"
 #include "RunMqtt.h"
 
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -93,8 +94,6 @@ int main(int argc, char *argv[])
         std::fprintf(stderr, "[PANNEAU] Abonnement aux alarmes des appareils impossible.\n");
         return 1;
     }
-  
-
     Panel panneau(delaiReponseMs);
     if (!panneau.open(portSerie))
     {
@@ -103,10 +102,20 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    double ouvertureEauChaude = 0.0;
-    double ouvertureEauFroide = 0.0;
-    double ouvertureGrandManuelle = 0.0;
-    double ouverturePetitManuelle = 0.0;
+    enum IndexVanne { GrosBassin, PetitBassin, EauChaude, EauFroide };
+    struct CommandeVanne
+    {
+        Valve valve;
+        const char *nom;
+        double ouverture;
+    };
+    CommandeVanne vannes[] = {
+        {Valve::LargeTank, "GROS", 0.0},
+        {Valve::SmallTank, "PETIT", 0.0},
+        {Valve::HotWater, "EAU CHAUDE", 0.0},
+        {Valve::ColdWater, "EAU FROIDE", 0.0}
+    };
+    int vanneChoisie = GrosBassin;
     std::mutex mutexPanneau;
     RunPID runPIDThread(panneau, mutexPanneau);
     RunMqtt runMqttThread(runPIDThread, mqtt, panneau);
@@ -117,14 +126,16 @@ int main(int argc, char *argv[])
         reglages.automatique = false;
         runPIDThread.configurer(reglages);
     };
+    auto remettreVannesAZero = [&]
+    {
+        for (CommandeVanne &vanne : vannes)
+            vanne.ouverture = 0.0;
+    };
     auto fermerSorties = [&](bool arreterPompe)
     {
         std::lock_guard<std::mutex> verrou(mutexPanneau);
         const bool ok = panneau.fermerSorties(arreterPompe);
-        ouvertureGrandManuelle = 0.0;
-        ouverturePetitManuelle = 0.0;
-        ouvertureEauChaude = 0.0;
-        ouvertureEauFroide = 0.0;
+        remettreVannesAZero();
         if (!ok)
             std::fprintf(stderr, "[PANNEAU] Fermeture des sorties : %s\n", panneau.lastError());
         return ok;
@@ -153,14 +164,6 @@ int main(int argc, char *argv[])
         TempPetit
     };
     Cible cible = Cible::NiveauGros;
-    enum class ValveManuelle
-    {
-        Grand,
-        Petit,
-        Chaude,
-        Froide
-    };
-    ValveManuelle valveManuelle = ValveManuelle::Grand;
     std::string saisie;
 
     using Horloge = std::chrono::steady_clock;
@@ -189,9 +192,9 @@ int main(int argc, char *argv[])
 
     while (true)
     {
-
-        const char touche = clavier.kbhit(100) ? clavier.getch() : '\0';
-        if (touche == 'q' || touche == 'Q')
+        const unsigned char toucheBrute = clavier.kbhit(100) ? clavier.getch() : '\0';
+        const char touche = static_cast<char>(std::toupper(toucheBrute));
+        if (touche == 'Q')
             break;
 
         const RunPID::Resultat resultat = runPIDThread.getResultat();
@@ -199,10 +202,7 @@ int main(int argc, char *argv[])
         {
             passerEnManuel();
             pompeEnMarche = panneau.isPumpOn();
-            ouvertureGrandManuelle = 0.0;
-            ouverturePetitManuelle = 0.0;
-            ouvertureEauChaude = 0.0;
-            ouvertureEauFroide = 0.0;
+            remettreVannesAZero();
             erreurPanneau = resultat.erreur;
 
             if (!resultat.disponible)
@@ -231,12 +231,7 @@ int main(int argc, char *argv[])
             passerEnManuel();
             pompeEnMarche = panneau.isPumpOn();
             if (resultat.fermetureAlarmeConfirmee)
-            {
-                ouvertureGrandManuelle = 0.0;
-                ouverturePetitManuelle = 0.0;
-                ouvertureEauChaude = 0.0;
-                ouvertureEauFroide = 0.0;
-            }
+                remettreVannesAZero();
             runMqttThread.prendreMisesAJour(valeurs);
             afficherEntete(terminal);
             std::printf("\n  %sPANNEAU BLOQUÉ%s\n"
@@ -248,11 +243,12 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        if (runMqttThread.prendreMisesAJour(valeurs) && resultat.disponible && !debordement)
+        if (runMqttThread.prendreMisesAJour(valeurs) && resultat.disponible)
         {
             const bool gros = valeurs.consigneGros.lireConsigne(reglages.consigneGros);
             const bool petit = valeurs.consignePetit.lireConsigne(reglages.consignePetit);
             const bool temperature = valeurs.consigneTemperature.lireConsigne(reglages.consigneTemperature);
+            const bool consignesModifiees = gros || petit || temperature;
             const bool hauteurMaxGRecue = valeurs.hauterMaxGB.lireConsigne(reglages.hauterMaxGB);
             const bool hauteurMaxPRecue = valeurs.hauterMaxPB.lireConsigne(reglages.hauterMaxPB);
             const bool tempsActiveAlarmeGBRecu = valeurs.tempsActiveAlarmeGB.lireConsigne(reglages.tempsActiveAlarmeGB);
@@ -279,11 +275,14 @@ int main(int argc, char *argv[])
                 reglages.automatique = true;
                 runPIDThread.configurer(reglages, true);
             }
-            else if (gros || petit || temperature || temperatureOn || tempsIgnorerPBRecu || tempsIgnorerGBRecu || tempsActiveAlarmePBRecu || temperatureOff || hauteurMaxGRecue || hauteurMaxPRecue || tempsActiveAlarmeGBRecu)
+            else if (consignesModifiees || temperatureOn || temperatureOff ||
+                     hauteurMaxGRecue || hauteurMaxPRecue ||
+                     tempsActiveAlarmeGBRecu || tempsActiveAlarmePBRecu ||
+                     tempsIgnorerGBRecu || tempsIgnorerPBRecu)
             {
                 runPIDThread.configurer(reglages);
             }
-            if (gros || petit || temperature)
+            if (consignesModifiees)
                 runMqttThread.configurerConsignes(reglages.consignePetit, reglages.consigneTemperature);
 
             const bool pompeOn = commandeEst(valeurs.pompe, "ON") || commandeEst(valeurs.pompe, "1");
@@ -304,16 +303,16 @@ int main(int argc, char *argv[])
                 const auto etatSorties = runPIDThread.getResultat();
                 if (etatSorties.arretSerie || etatSorties.arretDebordement)
                     continue;
-                auto reglerValve = [&](const RunMqtt::ValeurRecue &valeur, Valve valve, double &ouverture)
+                auto reglerValve = [&](const RunMqtt::ValeurRecue &valeur, CommandeVanne &vanne)
                 {
                     double demande;
-                    if (valeur.lireConsigne(demande) && panneau.setValve(valve, demande))
-                        ouverture = demande;
+                    if (valeur.lireConsigne(demande) && panneau.setValve(vanne.valve, demande))
+                        vanne.ouverture = demande;
                 };
-                reglerValve(valeurs.valveGB, Valve::LargeTank, ouvertureGrandManuelle);
-                reglerValve(valeurs.valvePB, Valve::SmallTank, ouverturePetitManuelle);
-                reglerValve(valeurs.valveEC, Valve::HotWater, ouvertureEauChaude);
-                reglerValve(valeurs.valveEF, Valve::ColdWater, ouvertureEauFroide);
+                reglerValve(valeurs.valveGB, vannes[GrosBassin]);
+                reglerValve(valeurs.valvePB, vannes[PetitBassin]);
+                reglerValve(valeurs.valveEC, vannes[EauChaude]);
+                reglerValve(valeurs.valveEF, vannes[EauFroide]);
 
                 if (commandeEst(valeurs.valveEEC, "ON") || commandeEst(valeurs.valveEEC, "OFF"))
                     panneau.setHotWater(valeurs.valveEEC.contenu == "ON");
@@ -322,95 +321,41 @@ int main(int argc, char *argv[])
             }
         }
 
-        if (touche != '\0' && !debordement && resultat.disponible)
+        if (touche != '\0' && resultat.disponible)
         {
-            if (!reglages.automatique && touche == '1')
+            if (!reglages.automatique && touche >= '1' && touche <= '4')
             {
-                valveManuelle = ValveManuelle::Grand;
+                vanneChoisie = touche - '1';
             }
-            else if (!reglages.automatique && touche == '2')
-            {
-                valveManuelle = ValveManuelle::Petit;
-            }
-            else if (!reglages.automatique && touche == '3')
-            {
-                valveManuelle = ValveManuelle::Chaude;
-            }
-            else if (!reglages.automatique && touche == '4')
-            {
-                valveManuelle = ValveManuelle::Froide;
-            }
-            else if (!reglages.automatique && (touche == '+' || touche == '='))
+            else if (!reglages.automatique && (touche == '+' || touche == '=' || touche == '-'))
             {
                 std::lock_guard<std::mutex> verrou(mutexPanneau);
                 const auto etatSorties = runPIDThread.getResultat();
                 if (etatSorties.arretSerie || etatSorties.arretDebordement)
                     continue;
-                if (valveManuelle == ValveManuelle::Grand)
-                {
-                    ouvertureGrandManuelle = bornerPourcentage(ouvertureGrandManuelle + 10.0);
-                    panneau.setValve(Valve::LargeTank, ouvertureGrandManuelle);
-                }
-                else if (valveManuelle == ValveManuelle::Petit)
-                {
-                    ouverturePetitManuelle = bornerPourcentage(ouverturePetitManuelle + 10.0);
-                    panneau.setValve(Valve::SmallTank, ouverturePetitManuelle);
-                }
-                else if (valveManuelle == ValveManuelle::Chaude)
-                {
-                    ouvertureEauChaude = bornerPourcentage(ouvertureEauChaude + 10.0);
-                    panneau.setValve(Valve::HotWater, ouvertureEauChaude);
-                }
-                else
-                {
-                    ouvertureEauFroide = bornerPourcentage(ouvertureEauFroide + 10.0);
-                    panneau.setValve(Valve::ColdWater, ouvertureEauFroide);
-                }
+
+                CommandeVanne &vanne = vannes[vanneChoisie];
+                const double pas = touche == '-' ? -10.0 : 10.0;
+                vanne.ouverture = bornerPourcentage(vanne.ouverture + pas);
+                panneau.setValve(vanne.valve, vanne.ouverture);
             }
-            else if (!reglages.automatique && touche == '-')
-            {
-                std::lock_guard<std::mutex> verrou(mutexPanneau);
-                const auto etatSorties = runPIDThread.getResultat();
-                if (etatSorties.arretSerie || etatSorties.arretDebordement)
-                    continue;
-                if (valveManuelle == ValveManuelle::Grand)
-                {
-                    ouvertureGrandManuelle = bornerPourcentage(ouvertureGrandManuelle - 10.0);
-                    panneau.setValve(Valve::LargeTank, ouvertureGrandManuelle);
-                }
-                else if (valveManuelle == ValveManuelle::Petit)
-                {
-                    ouverturePetitManuelle = bornerPourcentage(ouverturePetitManuelle - 10.0);
-                    panneau.setValve(Valve::SmallTank, ouverturePetitManuelle);
-                }
-                else if (valveManuelle == ValveManuelle::Chaude)
-                {
-                    ouvertureEauChaude = bornerPourcentage(ouvertureEauChaude - 10.0);
-                    panneau.setValve(Valve::HotWater, ouvertureEauChaude);
-                }
-                else
-                {
-                    ouvertureEauFroide = bornerPourcentage(ouvertureEauFroide - 10.0);
-                    panneau.setValve(Valve::ColdWater, ouvertureEauFroide);
-                }
-            }
-            else if (touche == 'g' || touche == 'G')
+            else if (touche == 'G')
             {
                 cible = Cible::NiveauGros;
                 saisie.clear();
             }
-            else if (touche == 's' || touche == 'S')
+            else if (touche == 'S')
             {
                 cible = Cible::NiveauPetit;
                 saisie.clear();
             }
-            else if (touche == 't' || touche == 'T')
+            else if (touche == 'T')
             {
                 reglages.temperatureActive = !reglages.temperatureActive;
                 runPIDThread.configurer(reglages);
                 saisie.clear();
             }
-            else if (touche == 'u' || touche == 'U')
+            else if (touche == 'U')
             {
                 cible = Cible::TempPetit;
                 saisie.clear();
@@ -429,12 +374,7 @@ int main(int argc, char *argv[])
             {
                 if (!saisie.empty())
                 {
-                    int valeur = std::stoi(saisie);
-                    if (valeur < 0)
-                        valeur = 0;
-                    if (valeur > 100)
-                        valeur = 100;
-
+                    const double valeur = bornerPourcentage(std::stoi(saisie));
                     switch (cible)
                     {
                     case Cible::NiveauGros:
@@ -453,17 +393,17 @@ int main(int argc, char *argv[])
                     saisie.clear();
                 }
             }
-            else if (touche == 'a' || touche == 'A')
+            else if (touche == 'A')
             {
                 reglages.automatique = true;
                 runPIDThread.configurer(reglages, true);
             }
-            else if (touche == 'm' || touche == 'M')
+            else if (touche == 'M')
             {
                 passerEnManuel();
                 fermerSorties(false);
             }
-            else if (touche == 'p' || touche == 'P')
+            else if (touche == 'P')
             {
                 pompeEnMarche = !pompeEnMarche;
                 {
@@ -475,80 +415,53 @@ int main(int argc, char *argv[])
                 }
                 mqtt.envoyer(TOPIC_POMPE, pompeEnMarche ? 1.0 : 0.0);
             }
-            else if (touche == 'o' || touche == 'O')
+            else if (touche == 'O')
             {
                 passerEnManuel();
                 pompeEnMarche = false;
                 fermerSorties(true);
                 mqtt.envoyer(TOPIC_POMPE, 0.0);
             }
-            else if (touche == 'l' || touche == 'L')
+            else if (touche == 'L' || touche == 'J')
             {
-                // Ouverture manuelle des valves
                 passerEnManuel();
+                const bool grosBassin = touche == 'L';
+                CommandeVanne &vanne = vannes[grosBassin ? GrosBassin : PetitBassin];
                 double ouverture = 0.0;
                 afficherEntete(terminal);
-                std::fputs("\n  Vanne du gros bassin\n  Ouverture (0 à 100 %) : ", stdout);
+                std::printf("\n  Vanne du %s bassin\n  Ouverture (0 à 100 %%) : ",
+                            grosBassin ? "gros" : "petit");
                 std::fflush(stdout);
-                if (scanf("%lf", &ouverture) == 1)
+                if (std::scanf("%lf", &ouverture) == 1)
                 {
-                    ouverture = bornerPourcentage(ouverture);
-                    std::lock_guard<std::mutex> verrou(mutexPanneau);
+                    const std::lock_guard<std::mutex> verrou(mutexPanneau);
                     const auto etatSorties = runPIDThread.getResultat();
                     if (etatSorties.arretSerie || etatSorties.arretDebordement)
                         continue;
-                    panneau.setValve(Valve::LargeTank, ouverture);
-                    ouvertureGrandManuelle = ouverture;
+                    vanne.ouverture = bornerPourcentage(ouverture);
+                    panneau.setValve(vanne.valve, vanne.ouverture);
                 }
                 std::fputs("\n  [Entrée] Revenir au tableau de bord", stdout);
                 std::fflush(stdout);
-                getchar(); // Pour consommer le '\n' restant
-                getchar();
+                std::getchar(); // Consommer l'Entrée de la saisie.
+                std::getchar();
             }
-            else if (touche == 'j' || touche == 'J')
-            {
-                // Ouverture manuelle des valves
-                passerEnManuel();
-                double ouverture = 0.0;
-                afficherEntete(terminal);
-                std::fputs("\n  Vanne du petit bassin\n  Ouverture (0 à 100 %) : ", stdout);
-                std::fflush(stdout);
-                if (scanf("%lf", &ouverture) == 1)
-                {
-                    ouverture = bornerPourcentage(ouverture);
-                    std::lock_guard<std::mutex> verrou(mutexPanneau);
-                    const auto etatSorties = runPIDThread.getResultat();
-                    if (etatSorties.arretSerie || etatSorties.arretDebordement)
-                        continue;
-                    panneau.setValve(Valve::SmallTank, ouverture);
-                    ouverturePetitManuelle = ouverture;
-                }
-                std::fputs("\n  [Entrée] Revenir au tableau de bord", stdout);
-                std::fflush(stdout);
-                getchar(); // Pour consommer le '\n' restant
-                getchar();
-            }
-            else if (!reglages.automatique && (touche == 'h' || touche == 'H'))
+            else if (!reglages.automatique && (touche == 'H' || touche == 'F'))
             {
                 std::lock_guard<std::mutex> verrou(mutexPanneau);
                 const auto etatSorties = runPIDThread.getResultat();
                 if (etatSorties.arretSerie || etatSorties.arretDebordement)
                     continue;
-                valveManuelle = ValveManuelle::Chaude;
-                ouvertureEauChaude = (ouvertureEauChaude > 0.0) ? 0.0 : 100.0;
-                panneau.setValve(Valve::HotWater, ouvertureEauChaude);
-                panneau.setHotWater(ouvertureEauChaude > 0.0);
-            }
-            else if (!reglages.automatique && (touche == 'f' || touche == 'F'))
-            {
-                std::lock_guard<std::mutex> verrou(mutexPanneau);
-                const auto etatSorties = runPIDThread.getResultat();
-                if (etatSorties.arretSerie || etatSorties.arretDebordement)
-                    continue;
-                valveManuelle = ValveManuelle::Froide;
-                ouvertureEauFroide = (ouvertureEauFroide > 0.0) ? 0.0 : 100.0;
-                panneau.setValve(Valve::ColdWater, ouvertureEauFroide);
-                panneau.setColdWater(ouvertureEauFroide > 0.0);
+
+                const bool eauChaude = touche == 'H';
+                vanneChoisie = eauChaude ? EauChaude : EauFroide;
+                CommandeVanne &vanne = vannes[vanneChoisie];
+                vanne.ouverture = vanne.ouverture > 0.0 ? 0.0 : 100.0;
+                panneau.setValve(vanne.valve, vanne.ouverture);
+                if (eauChaude)
+                    panneau.setHotWater(vanne.ouverture > 0.0);
+                else
+                    panneau.setColdWater(vanne.ouverture > 0.0);
             }
         }
 
@@ -556,7 +469,7 @@ int main(int argc, char *argv[])
         if (maintenant < prochainAffichage)
             continue;
         prochainAffichage = maintenant + std::chrono::milliseconds(100);
-#
+
         if (!resultat.disponible)
         {
             afficherEntete(terminal);
@@ -565,12 +478,14 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        const double ouvertureGros = reglages.automatique ? resultat.ouvertureGros : ouvertureGrandManuelle;
-        const double ouverturePetit = reglages.automatique ? resultat.ouverturePetit : ouverturePetitManuelle;
+        const double ouvertureGros = reglages.automatique
+            ? resultat.ouvertureGros : vannes[GrosBassin].ouverture;
+        const double ouverturePetit = reglages.automatique
+            ? resultat.ouverturePetit : vannes[PetitBassin].ouverture;
         if (reglages.automatique)
         {
-            ouvertureEauChaude = resultat.ouvertureChaude;
-            ouvertureEauFroide = resultat.ouvertureFroide;
+            vannes[EauChaude].ouverture = resultat.ouvertureChaude;
+            vannes[EauFroide].ouverture = resultat.ouvertureFroide;
         }
         pidLog.enregistrer(
             lecture.niveauGrosBassin,
@@ -581,8 +496,8 @@ int main(int argc, char *argv[])
             reglages.consigneTemperature,
             ouvertureGros,
             ouverturePetit,
-            ouvertureEauChaude,
-            ouvertureEauFroide,
+            vannes[EauChaude].ouverture,
+            vannes[EauFroide].ouverture,
             resultat.gros.p, resultat.gros.i, resultat.gros.d,
             resultat.petit.p, resultat.petit.i, resultat.petit.d,
             resultat.temperature.p, resultat.temperature.i, resultat.temperature.d);
@@ -607,7 +522,7 @@ int main(int argc, char *argv[])
         std::printf("  Mesure %3.0f °C   Cible %3.0f °C\n",
                     lecture.temperaturePetitBassin, reglages.consigneTemperature);
         std::printf("  Vannes   Eau chaude %3.0f %%   Eau froide %3.0f %%\n",
-                    ouvertureEauChaude, ouvertureEauFroide);
+                    vannes[EauChaude].ouverture, vannes[EauFroide].ouverture);
 
         std::printf("\n  %sCOMMANDES%s\n", cyan, normal);
         const char *nomCible = "Niveau gros bassin";
@@ -618,15 +533,7 @@ int main(int argc, char *argv[])
         std::printf("  Consigne [%s]   Saisie [%s]\n",
                     nomCible, saisie.empty() ? "—" : saisie.c_str());
 
-        const char *nomValve = "GROS";
-        if (valveManuelle == ValveManuelle::Petit)
-            nomValve = "PETIT";
-        if (valveManuelle == ValveManuelle::Chaude)
-            nomValve = "EAU CHAUDE";
-        if (valveManuelle == ValveManuelle::Froide)
-            nomValve = "EAU FROIDE";
-
-        std::printf("  Vanne sélectionnée [%s]\n", nomValve);
+        std::printf("  Vanne sélectionnée [%s]\n", vannes[vanneChoisie].nom);
         std::puts("  [G/S] Niveaux   [U] Température   [Entrée] Appliquer\n"
                   "  [A/M] Auto/Manuel   [P] Pompe   [T] Régulation\n"
                   "  [1] Gros  [2] Petit  [3] Chaude  [4] Froide  [+/-] Pas de 10 %\n"

@@ -2,7 +2,7 @@ CXX = g++
 CXXFLAGS = -std=c++11 -pthread -MMD -MP
 LDLIBS = -lmosquitto
 
-SOURCES := $(wildcard *.cpp)
+SOURCES := main.cpp balance.cpp Keyboard.cpp Mqtt.cpp Mutex.cpp SerialPort.cpp
 OBJETS := $(SOURCES:.cpp=.o)
 
 balance: $(OBJETS)

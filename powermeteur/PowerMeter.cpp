@@ -1,6 +1,8 @@
 #include "PowerMeter.h"
+#include "Elkor.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 
@@ -10,31 +12,8 @@ constexpr unsigned char octetsParMesure = 4;
 constexpr int delaiReponseMs = 200;
 constexpr int silenceTrameMs = 5; // Pour un port configuré à 9600 bauds.
 
-struct RegistreMesure {
-    RequeteElkor registre;
-    float PowerMeterReading::* champ;
-};
-
-const RegistreMesure mesures[] = {
-    {RequeteElkor::VAN, &PowerMeterReading::VAN},
-    {RequeteElkor::VBN, &PowerMeterReading::VBN},
-    {RequeteElkor::VAB, &PowerMeterReading::VAB},
-    {RequeteElkor::IA, &PowerMeterReading::IA},
-    {RequeteElkor::IB, &PowerMeterReading::IB},
-    {RequeteElkor::KW, &PowerMeterReading::KW},
-    {RequeteElkor::FP, &PowerMeterReading::FP},
-    {RequeteElkor::KWh, &PowerMeterReading::KWh}
-};
-}
-
-PowerMeter::PowerMeter(SerialPort& port, bool motsInverses)
-    : serial(port), motsInverses(motsInverses)
+bool lireRegistre(SerialPort &port, std::uint16_t adresse, float &valeur, bool motsInverses)
 {
-}
-
-bool PowerMeter::lireRegistre(RequeteElkor registre, float& valeur)
-{
-    const auto adresse = static_cast<std::uint16_t>(registre);
     unsigned char requete[8] = {
         ELKOR_ADDR, lectureRegistres,
         static_cast<unsigned char>(adresse >> 8),
@@ -46,12 +25,12 @@ bool PowerMeter::lireRegistre(RequeteElkor registre, float& valeur)
     const unsigned int crcRequete = calculerCRC(requete, 6);
     requete[6] = static_cast<unsigned char>(crcRequete >> 8);
     requete[7] = static_cast<unsigned char>(crcRequete & 0xff);
-    if (!serial.flushInput() || !serial.write(requete, sizeof requete))
+    if (!port.flushInput() || !port.write(requete, sizeof requete))
         return false;
 
     // Un octet de marge permet de rejeter une réponse trop longue.
     unsigned char reponse[10];
-    const int recus = serial.readUntilSilence(reponse, sizeof reponse, delaiReponseMs, silenceTrameMs);
+    const int recus = port.readUntilSilence(reponse, sizeof reponse, delaiReponseMs, silenceTrameMs);
     if (recus != 9 || reponse[0] != ELKOR_ADDR ||
         reponse[1] != lectureRegistres || reponse[2] != octetsParMesure)
         return false;
@@ -74,27 +53,19 @@ bool PowerMeter::lireRegistre(RequeteElkor registre, float& valeur)
     std::memcpy(&valeur, &bits, sizeof valeur);
     return std::isfinite(valeur);
 }
-
-void PowerMeter::update()
-{
-    PowerMeterReading lecture;
-    for (const auto& mesure : mesures)
-    {
-        if (!lireRegistre(mesure.registre, lecture.*(mesure.champ)))
-        {
-            std::lock_guard<std::mutex> verrou(mutex);
-            partage.connexion = false;
-            return;
-        }
-    }
-
-    lecture.connexion = true;
-    std::lock_guard<std::mutex> verrou(mutex);
-    partage = lecture;
 }
 
-PowerMeterReading PowerMeter::getReading()
+PowerMeterReading lireCompteur(SerialPort &port, bool motsInverses)
 {
-    std::lock_guard<std::mutex> verrou(mutex);
-    return partage;
+    PowerMeterReading lecture;
+    lecture.connexion =
+        lireRegistre(port, ADD_REG_VOLTAGE_A_N, lecture.VAN, motsInverses) &&
+        lireRegistre(port, ADD_REG_VOLTAGE_B_N, lecture.VBN, motsInverses) &&
+        lireRegistre(port, ADD_REG_VOLTAGE_A_B, lecture.VAB, motsInverses) &&
+        lireRegistre(port, ADD_REG_COURANT_A, lecture.IA, motsInverses) &&
+        lireRegistre(port, ADD_REG_COURANT_B, lecture.IB, motsInverses) &&
+        lireRegistre(port, ADD_REG_TOTAL_REAL_POWER, lecture.KW, motsInverses) &&
+        lireRegistre(port, ADD_POWER_FACTOR_A, lecture.FP, motsInverses) &&
+        lireRegistre(port, ADD_REG_TOTAL_ENERGY_CONSUMPTION, lecture.KWh, motsInverses);
+    return lecture;
 }

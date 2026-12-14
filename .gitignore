@@ -1,10 +1,15 @@
-*.venv
+# Fichiers générés par la compilation
 *.o
 *.d
-panneau
-panneau-armhf
-panneau-armhf-stretch
-*.csv
-powermeteur
-balance
-melangeur
+
+# Exécutables
+/peneau/panneau
+/peneau/panneau-armhf
+/peneau/panneau-armhf-stretch
+/powermeteur/powermeteur
+/balance/balance
+/melangeur/melangeur
+
+# Journaux PID et environnements locaux
+PID_*.csv
+*.venv/
