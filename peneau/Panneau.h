@@ -55,6 +55,12 @@
 //     if (!ok) { printf("%s\n", panneau.lastError()); }
 //     PanelReading lecture;
 //     if (panneau.read(lecture)) { printf("%.1f %%\n", lecture.niveauGrosBassin); }
+/**
+ * @file Panneau.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare les commandes et mesures des modules du panneau RAM.
+ */
 #pragma once
 
 #include <atomic>

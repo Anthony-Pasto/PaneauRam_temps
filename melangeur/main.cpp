@@ -1,3 +1,9 @@
+/**
+ * @file main.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Point d'entree de l'application de commande du melangeur.
+ */
 #include "Keyboard.h"
 #include "Mqtt.h"
 #include "Recettes.h"

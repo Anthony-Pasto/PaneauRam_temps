@@ -1,5 +1,11 @@
 // Keyboard.h : le clavier en mode direct. Les touches arrivent une à une, sans
 // Entrée et sans écho; le terminal est remis dans son état au destructeur.
+/**
+ * @file Keyboard.h
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Declare la gestion du clavier en mode direct dans le terminal.
+ */
 #pragma once
 
 #include <termios.h>

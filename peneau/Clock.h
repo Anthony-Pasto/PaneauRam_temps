@@ -1,5 +1,11 @@
 // Clock.h : l'horloge d'une tâche. L'heure lisible, la mesure d'une durée, et le
 // sommeil jusqu'au prochain tic. Une instance par tâche : rien n'y est partagé.
+/**
+ * @file Clock.h
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Declare les outils d'horloge utilises par les taches.
+ */
 #pragma once
 
 #include <ctime>

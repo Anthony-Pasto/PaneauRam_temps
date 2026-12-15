@@ -1,3 +1,9 @@
+/**
+ * @file Mutex.cpp
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Implemente le verrou d'exclusion mutuelle base sur pthreads.
+ */
 // Mutex.cpp : un wrapper du mutex de pthreads, rien de plus.
 #include "Mutex.h"
 

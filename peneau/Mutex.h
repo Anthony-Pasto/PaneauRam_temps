@@ -1,5 +1,11 @@
 // Mutex.h : le mutex (exclusion mutuelle). Celui qui l'a pris est seul dans la
 // section critique : on prépare avant, on prend, on touche, on rend.
+/**
+ * @file Mutex.h
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Declare un verrou d'exclusion mutuelle pour les sections critiques.
+ */
 #pragma once
 
 #include <pthread.h>

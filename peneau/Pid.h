@@ -11,6 +11,12 @@
 //  commentaires en francais.
 // =============================================================================
 
+/**
+ * @file Pid.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare le regulateur PID et ses parametres de calcul.
+ */
 #pragma once
 
 class Pid {

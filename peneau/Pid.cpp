@@ -5,6 +5,12 @@
 //  TODO 2 (etape 7) : l'anti-emballement, dans la meme fonction.
 // =============================================================================
 
+/**
+ * @file Pid.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Implemente le calcul de regulation PID.
+ */
 #include "Pid.h"
 
 // -----------------------------------------------------------------------------

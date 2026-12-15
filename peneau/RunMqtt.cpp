@@ -1,3 +1,9 @@
+/**
+ * @file RunMqtt.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Implemente la tache de traitement des communications MQTT.
+ */
 #include "RunMqtt.h"
 #include "Mqtt.h"
 #include "RunPID.h"

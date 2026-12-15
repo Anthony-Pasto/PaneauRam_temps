@@ -1,3 +1,9 @@
+/**
+ * @file Mqtt.h
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Declare le client MQTT utilise par l'application.
+ */
 #pragma once
 
 #include <mosquitto.h>

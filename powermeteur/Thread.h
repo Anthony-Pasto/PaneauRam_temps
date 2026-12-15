@@ -1,4 +1,10 @@
 // Thread.h : une tâche = une classe dérivée qui implante task().
+/**
+ * @file Thread.h
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Declare la classe de base pour les taches executees en thread.
+ */
 #pragma once
 
 #include <atomic>

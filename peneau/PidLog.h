@@ -1,4 +1,10 @@
 // creer par ai
+/**
+ * @file PidLog.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare l'enregistreur des donnees de regulation PID.
+ */
 #pragma once
 
 #include <chrono>

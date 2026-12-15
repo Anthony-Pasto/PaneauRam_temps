@@ -1,3 +1,9 @@
+/**
+ * @file Keyboard.cpp
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Gere la lecture directe des touches dans le terminal.
+ */
 #include "Keyboard.h"
 
 #include <sys/select.h>

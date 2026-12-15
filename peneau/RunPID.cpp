@@ -1,3 +1,9 @@
+/**
+ * @file RunPID.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Implemente la boucle de regulation PID du panneau.
+ */
 #include "RunPID.h"
 
 #include <algorithm>

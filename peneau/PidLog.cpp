@@ -1,3 +1,9 @@
+/**
+ * @file PidLog.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Enregistre les mesures et sorties PID dans des fichiers CSV.
+ */
 #include "PidLog.h"
 #include <iomanip>
 

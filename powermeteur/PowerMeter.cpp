@@ -1,3 +1,9 @@
+/**
+ * @file PowerMeter.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Lit et convertit les mesures du compteur electrique Elkor.
+ */
 #include "PowerMeter.h"
 #include "Elkor.h"
 

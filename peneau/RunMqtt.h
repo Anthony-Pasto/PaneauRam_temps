@@ -1,3 +1,9 @@
+/**
+ * @file RunMqtt.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare la tache MQTT et ses interactions avec la regulation.
+ */
 #pragma once
 
 #include "Thread.h"

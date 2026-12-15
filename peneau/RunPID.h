@@ -1,3 +1,9 @@
+/**
+ * @file RunPID.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare la tache de regulation PID et son interface.
+ */
 #pragma once
 
 #include "Thread.h"

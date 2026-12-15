@@ -1,3 +1,9 @@
+/**
+ * @file Panneau.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Implemente les echanges DCON avec le panneau RAM.
+ */
 #include "Panneau.h"
 
 #include <cstdio>

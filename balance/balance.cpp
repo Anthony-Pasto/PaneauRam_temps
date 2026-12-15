@@ -1,3 +1,9 @@
+/**
+ * @file balance.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Lit et valide les trames recues de la balance.
+ */
 #include "balance.h"
 
 bool lireTrameBalance(SerialPort &port, std::array<unsigned char, 18> &trame)

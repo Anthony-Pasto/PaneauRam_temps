@@ -1,3 +1,9 @@
+/**
+ * @file Mqtt.cpp
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Implemente la connexion MQTT et les echanges de messages.
+ */
 #include "Mqtt.h"
 #include <iostream>
 #include <cmath>

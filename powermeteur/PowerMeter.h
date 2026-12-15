@@ -1,3 +1,9 @@
+/**
+ * @file PowerMeter.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare les mesures et l'interface du compteur electrique.
+ */
 #ifndef POWERMETER_H
 #define POWERMETER_H
 

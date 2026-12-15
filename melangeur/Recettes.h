@@ -1,3 +1,9 @@
+/**
+ * @file Recettes.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare les donnees et operations de gestion des recettes.
+ */
 #pragma once
 
 #include <array>

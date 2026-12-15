@@ -1,4 +1,10 @@
 // SerialPort.cpp : termios, flock, et des lectures avec délai (poll).
+/**
+ * @file SerialPort.cpp
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Implemente l'ouverture et les lectures/ecritures du port serie.
+ */
 #include "SerialPort.h"
 
 #include <cerrno>

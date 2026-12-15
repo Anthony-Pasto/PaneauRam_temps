@@ -3,6 +3,12 @@
  *
  */
  
+/**
+ * @file Elkor.h
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Declare les fonctions utilitaires du protocole Elkor.
+ */
 #ifndef ELKOR_H
 #define ELKOR_H
 

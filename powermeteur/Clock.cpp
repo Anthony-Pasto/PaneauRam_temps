@@ -1,5 +1,11 @@
 // Clock.cpp : toutes les mesures passent par l'horloge monotone, qui ne recule
 // jamais; l'heure lisible, elle, vient de l'horloge du mur.
+/**
+ * @file Clock.cpp
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Implemente les mesures de temps et les attentes monotones.
+ */
 #include "Clock.h"
 
 Clock::Clock() {

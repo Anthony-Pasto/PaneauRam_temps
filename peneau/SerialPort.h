@@ -15,6 +15,12 @@
 //     char reponse[80];
 //     int n = port.request("#01", reponse, sizeof reponse, 100);
 //     // n > 0 : reponse contient ">+04.000+12.000...", sans le '\r'
+/**
+ * @file SerialPort.h
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Declare les operations de communication sur le port serie.
+ */
 #pragma once
 
 #include <cstddef>

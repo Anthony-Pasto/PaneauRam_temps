@@ -1,3 +1,9 @@
+/**
+ * @file Elkor.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Implemente les calculs CRC du protocole du compteur Elkor.
+ */
 #include "Elkor.h"
 
 unsigned int calculerCRC(unsigned char* input, unsigned int len)

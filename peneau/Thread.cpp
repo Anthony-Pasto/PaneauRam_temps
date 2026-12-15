@@ -1,5 +1,11 @@
 // Thread.cpp : le wrapper de pthreads. La politique, la priorité et le cœur se règlent
 // à la création; la fin est coopérative (stop() puis join(), jamais d'arrêt brutal).
+/**
+ * @file Thread.cpp
+ * @author Francis
+ * @date 2026-12-15
+ * @brief Implemente le wrapper de creation et d'arret des threads pthreads.
+ */
 #include "Thread.h"
 
 #include <cstdio>

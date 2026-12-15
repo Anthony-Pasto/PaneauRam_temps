@@ -1,3 +1,9 @@
+/**
+ * @file Recettes.cpp
+ * @author Anthony
+ * @date 2026-12-15
+ * @brief Implemente le chargement et le suivi des recettes du melangeur.
+ */
 #include "Recettes.h"
 
 #include <cstdio>
