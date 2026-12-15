@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -eu
+#Créer AI au complet
+set -eus
 
 cd -- "$(dirname -- "$0")"
 outils="${OUTILS_PI2:-$HOME/outils}"
