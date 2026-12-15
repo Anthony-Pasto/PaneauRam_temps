@@ -37,6 +37,7 @@ void Recettes::go()
         ingredient = 0;
         referencePrise = false;
         ingredientTermine = false;
+        dernierMessage.clear();
         etat = Etat::EnCours;
     }
     else if (etat == Etat::EnPause && !arretDemande)
@@ -92,7 +93,7 @@ void Recettes::actualiser(bool demarrageAutorise,
     const bool poidsRecent = poidsValide && Horloge::now() - derniereMesure < std::chrono::seconds(5);
     if (etat == Etat::EnCours && moteurActif && !arretDemande && !poidsRecent)
     {
-        std::fputs("Balance : plus de mesure récente, recette en pause\n", stderr);
+        dernierMessage = "Recette en pause : aucune pesée récente.";
         stop();
     }
     if (etat == Etat::EnCours && moteurActif && !arretDemande &&
@@ -129,9 +130,11 @@ void Recettes::actualiser(bool demarrageAutorise,
         if (!poidsRecent || !poidsValide || derniereMesure - debutPoidsStable < delaiPoidsStable)
             return;
 
-        std::printf("Moteur %c : %.1f g dosés sur %d g\n",
-                    static_cast<char>('A' + ingredient), poids - poidsReference,
-                    recette[ingredient]);
+        char message[80];
+        std::snprintf(message, sizeof message, "Moteur %c : %.1f g dosés sur %d g",
+                      static_cast<char>('A' + ingredient), poids - poidsReference,
+                      recette[ingredient]);
+        dernierMessage = message;
         ++ingredient;
         referencePrise = false;
         ingredientTermine = false;

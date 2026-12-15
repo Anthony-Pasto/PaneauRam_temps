@@ -24,6 +24,7 @@ public:
 
     bool moteurAArreter() const { return moteurActif; }
     const std::string& statut() const { return dernierStatut; }
+    const std::string& message() const { return dernierMessage; }
 
 private:
     using Quantites = std::array<int, 3>;
@@ -34,6 +35,7 @@ private:
     Quantites recette{};
     Etat etat = Etat::EnAttente;
     std::string dernierStatut = "IDLE";
+    std::string dernierMessage;
     std::size_t ingredient = 0;
     bool moteurActif = false;
     bool arretDemande = false;

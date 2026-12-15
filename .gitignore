@@ -9,7 +9,9 @@
 /powermeteur/powermeteur
 /balance/balance
 /melangeur/melangeur
+/pi2/
 
-# Journaux PID et environnements locaux
+# Journaux PID et réglages locaux
 PID_*.csv
 *.venv/
+/.pi2-destinations

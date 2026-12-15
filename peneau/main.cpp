@@ -208,13 +208,16 @@ int main(int argc, char *argv[])
             if (!resultat.disponible)
             {
                 afficherEntete(terminal);
-                std::printf("\n  %sDÉFAUT SÉRIE%s\n  %s\n\n  [Q] Quitter\n",
+                std::printf("\n  %sDÉFAUT SÉRIE%s\n  %s\n",
                             rouge, normal, resultat.sortiesFermees
                                 ? "Fermeture des sorties confirmée."
                                 : "Fermeture des sorties non confirmée.");
+                if (terminal)
+                    std::printf("  Détail : %s\n", resultat.erreur.c_str());
+                std::puts("\n  [Q] Quitter");
                 std::fflush(stdout);
-                std::fprintf(stderr, "  Détail : %s\n",
-                             resultat.erreur.c_str());
+                if (!terminal)
+                    std::fprintf(stderr, "  Détail : %s\n", resultat.erreur.c_str());
             }
             else
             {
@@ -534,10 +537,10 @@ int main(int argc, char *argv[])
                     nomCible, saisie.empty() ? "—" : saisie.c_str());
 
         std::printf("  Vanne sélectionnée [%s]\n", vannes[vanneChoisie].nom);
-        std::puts("  [G/S] Niveaux   [U] Température   [Entrée] Appliquer\n"
-                  "  [A/M] Auto/Manuel   [P] Pompe   [T] Régulation\n"
-                  "  [1] Gros  [2] Petit  [3] Chaude  [4] Froide  [+/-] Pas de 10 %\n"
-                  "  [L/J] Saisir une ouverture   [H/F] Eau chaude/froide\n"
+        std::puts("  [G/S/U] Consigne gros / petit / température   [Entrée] Valider\n"
+                  "  [A/M] Auto/Manuel   [P] Basculer pompe   [T] Basculer régulation\n"
+                  "  [1/2/3/4] Gros/Petit/Chaude/Froide   [+/-] Régler de 10 %\n"
+                  "  [L/J] Saisir ouverture gros/petit   [H/F] Basculer chaud/froid\n"
                   "  [O] Arrêt complet   [Q] Quitter");
         std::fflush(stdout);
     }

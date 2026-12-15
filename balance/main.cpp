@@ -4,6 +4,7 @@
 #include "balance.h"
 
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <unistd.h>
@@ -62,6 +63,7 @@ int main(int argc, char *argv[])
         std::setvbuf(stdout, nullptr, _IOFBF, BUFSIZ);
     const char *effacer = terminal ? "\033[H\033[2J" : "";
     const char *cyan = terminal ? "\033[1;36m" : "";
+    const char *vert = terminal ? "\033[1;32m" : "";
     const char *jaune = terminal ? "\033[1;33m" : "";
     const char *rouge = terminal ? "\033[1;31m" : "";
     const char *normal = terminal ? "\033[0m" : "";
@@ -69,12 +71,61 @@ int main(int argc, char *argv[])
         "+----------------------------------------------------------+\n"
         "  RAM / BALANCE\n"
         "+----------------------------------------------------------+\n";
-    const char *touches = "\n  [P C T Z S U X] Commandes série   [E] Simuler une panne\n";
-    std::printf("%s%s%s%s\n  En attente de la première pesée...\n%s",
-                effacer, cyan, titre, normal, touches);
-    std::fflush(stdout);
-
     std::array<unsigned char, 18> trame{};
+    auto afficher = [&](const char *etat, const char *couleur, bool mesureValide,
+                        double poids, double tare)
+    {
+        std::printf("%s%s%s%s\n  Liaison série  %s%s%s\n",
+                    effacer, cyan, titre, normal, couleur, etat, normal);
+
+        std::printf("\n  %sPESÉE%s\n", cyan, normal);
+        if (mesureValide)
+        {
+            const unsigned char etatB = trame[2];
+            const char *unite = etatB & 0x10 ? "kg" : "lb";
+            std::printf("  Poids  %10.3f %s       Tare  %10.3f %s\n", poids, unite, tare, unite);
+            std::printf("  Mesure %s   |   %s%s%s\n",
+                        etatB & 0x01 ? "nette" : "brute", etatB & 0x08 ? jaune : "",
+                        etatB & 0x08 ? "En mouvement" : "Stable", normal);
+            std::printf("  Capacité  %s%s%s\n", etatB & 0x04 ? rouge : "",
+                        etatB & 0x04 ? "SURCAPACITÉ" : "Normale", normal);
+        }
+        else
+        {
+            std::puts("  Poids           —           Tare           —\n"
+                      "  Mesure —\n"
+                      "  Capacité  —");
+        }
+
+        std::printf("\n  %sDIAGNOSTIC SÉRIE%s\n", cyan, normal);
+        if (mesureValide)
+        {
+            std::printf("  Code décimal : %d   Incrément : %d   Impression : %s\n",
+                        trame[1] & 0x07, (trame[1] & 0x18) >> 3,
+                        trame[3] & 0x08 ? "Oui" : "Non");
+            std::fputs("  Dernière trame\n  ", stdout);
+            for (unsigned char octet : trame)
+                std::printf("%02X ", static_cast<unsigned int>(octet));
+            std::putchar('\n');
+        }
+        else
+        {
+            std::puts("  Code décimal : —   Incrément : —   Impression : —\n"
+                      "  Dernière trame\n"
+                      "  —");
+        }
+
+        std::printf("\n  %sCOMMANDES%s\n", cyan, normal);
+        std::puts("  [P] Imprimer   [S] Envoyer la pesée   [Z] Mettre à zéro\n"
+                  "  [T] Tarer   [C] Effacer tare/cible   [U] Changer d’unité\n"
+                  "  [X] Définir la cible   [E] Simuler une panne\n"
+                  "  U et X selon la configuration de la balance.");
+        std::fflush(stdout);
+    };
+    afficher("Attente de la première pesée", jaune, false, 0, 0);
+
+    using Horloge = std::chrono::steady_clock;
+    auto prochainAffichage = Horloge::now();
     const double facteurs[] = {10.0, 1.0, 0.1, 0.01, 0.001};
     bool dernierKilogrammes = true;
     std::string dernierPoids;
@@ -89,19 +140,22 @@ int main(int argc, char *argv[])
         {
             lecturesPerdues = 0;
             const int decimal = trame[1] & 0x07;
-            const int increment = (trame[1] & 0x18) >> 3;
-            const bool net = trame[2] & 0x01;
             const bool negatif = trame[2] & 0x02;
-            const bool surcapacite = trame[2] & 0x04;
-            const bool mouvement = trame[2] & 0x08;
             const bool kilogrammes = trame[2] & 0x10;
-            const bool impression = trame[3] & 0x08;
+
+            const auto maintenant = Horloge::now();
+            const bool rafraichir = !terminal || maintenant >= prochainAffichage;
+            if (rafraichir)
+                prochainAffichage = maintenant + std::chrono::milliseconds(100);
 
             if (decimal < 1 || decimal > 5)
             {
-                std::printf("%s%s%s%s\n  %sCode décimal %d non pris en charge.%s\n%s",
-                            effacer, cyan, titre, normal, jaune, decimal, normal, touches);
-                std::fflush(stdout);
+                if (rafraichir)
+                {
+                    char etat[64];
+                    std::snprintf(etat, sizeof etat, "Code décimal %d non pris en charge", decimal);
+                    afficher(etat, jaune, false, 0, 0);
+                }
                 continue;
             }
 
@@ -112,22 +166,8 @@ int main(int argc, char *argv[])
                 poids = -poids;
 
             const char *unite = kilogrammes ? "kg" : "lb";
-            std::printf("%s%s%s%s\n", effacer, cyan, titre, normal);
-            std::printf("  Poids  %s%10.3f %s%s       Tare  %10.3f %s\n",
-                        cyan, poids, unite, normal, tare, unite);
-            std::printf("  Mesure %s   |   %s%s%s\n",
-                        net ? "nette" : "brute", mouvement ? jaune : "",
-                        mouvement ? "En mouvement" : "Stable", normal);
-            if (surcapacite)
-                std::printf("  %sSURCAPACITÉ%s\n", rouge, normal);
-            std::printf("\n  %sDIAGNOSTIC SÉRIE%s\n", cyan, normal);
-            std::printf("  Code décimal : %d   Incrément : %d   Impression : %s\n",
-                        decimal, increment, impression ? "Oui" : "Non");
-            std::fputs("  Dernière trame\n  ", stdout);
-            for (unsigned char octet : trame)
-                std::printf("%02X ", static_cast<unsigned int>(octet));
-            std::printf("\n%s", touches);
-            std::fflush(stdout);
+            if (rafraichir)
+                afficher("EN SERVICE", vert, true, poids, tare);
 
             char textePoids[32];
             char texteTare[32];
@@ -162,10 +202,7 @@ int main(int argc, char *argv[])
         {
             if (!alarmeAffichee)
             {
-                std::printf("%s%s%s%s\n  %sDÉFAUT DE LIAISON%s\n"
-                            "  En attente d’un acquittement MQTT.\n%s",
-                            effacer, cyan, titre, normal, rouge, normal, touches);
-                std::fflush(stdout);
+                afficher("DÉFAUT DE LIAISON  |  Acquittement MQTT requis", rouge, false, 0, 0);
                 alarmeAffichee = true;
             }
             Mqtt::Message message;
@@ -174,9 +211,7 @@ int main(int argc, char *argv[])
                 mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_BAL", "OFF");
                 erreur = false;
                 alarmeAffichee = false;
-                std::printf("%s%s%s%s\n  En attente d’une nouvelle pesée...\n%s",
-                            effacer, cyan, titre, normal, touches);
-                std::fflush(stdout);
+                afficher("Attente d’une nouvelle pesée", jaune, false, 0, 0);
             }
         }
         const unsigned char toucheBrute = clavier.kbhit() ? clavier.getch() : '\0';

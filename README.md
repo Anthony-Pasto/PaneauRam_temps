@@ -4,6 +4,20 @@ Application C++ pour piloter deux bassins sur Raspberry Pi. Le programme lit les
 
 ## Compiler et lancer
 
+### Depuis WSL pour les Raspberry Pi 2
+
+Depuis la racine du projet, lance `make -j4 pi2` avec la chaîne ARM installée dans `~/outils`. Les quatre exécutables ARM sont générés dans `pi2/`.
+
+Pour activer l’envoi automatique après la compilation, renseigne un fichier local `.pi2-destinations`. Chaque ligne indique le programme, le compte SSH et, au besoin, le dossier de destination. Le dossier par défaut est `~/Projets/Anthony`.
+
+```text
+panneau ram@piEngin
+```
+
+SSH affiche la demande de mot de passe dans le terminal WSL. Les caractères saisis restent invisibles. Pour compiler sans envoyer les exécutables, lance `make -j4 pi2 ENVOI_PI2=0`.
+
+### Directement sur le Raspberry Pi
+
 Sur le Raspberry Pi, installe les outils de compilation et la bibliothèque Mosquitto si nécessaire :
 
 ```bash

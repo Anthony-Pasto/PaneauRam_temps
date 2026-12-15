@@ -3,6 +3,7 @@
 #include "PowerMeter.h"
 #include "SerialPort.h"
 
+#include <chrono>
 #include <cstdio>
 #include <unistd.h>
 
@@ -43,6 +44,9 @@ int main(int argc, char *argv[])
     int perdu = 0;
     bool active = true;
     bool panneSimulee = false;
+    bool demarrage = true;
+    using Horloge = std::chrono::steady_clock;
+    const auto finDemarrage = Horloge::now() + std::chrono::seconds(5);
 
     const bool terminal = isatty(STDOUT_FILENO);
     if (terminal)
@@ -57,15 +61,79 @@ int main(int argc, char *argv[])
         "+----------------------------------------------------------+\n"
         "  RAM / COMPTEUR ÉLECTRIQUE\n"
         "+----------------------------------------------------------+\n";
-    const char *touches = "\n  [P] Simuler ou arrêter la panne Modbus\n";
-    std::printf("%s%s%s%s\n  En attente du premier relevé...\n%s",
-                effacer, cyan, titre, normal, touches);
-    std::fflush(stdout);
+    auto afficher = [&](const PowerMeterReading &lecture)
+    {
+        const char *etat = "EN SERVICE";
+        const char *couleur = vert;
+        const char *detail = "";
+        if (demarrage)
+        {
+            etat = "CONNEXION EN COURS";
+            couleur = jaune;
+            detail = "En attente du premier relevé Modbus.";
+        }
+        else if (panneSimulee)
+        {
+            etat = "PANNE SIMULÉE";
+            couleur = jaune;
+        }
+        else if (!active)
+        {
+            etat = "DÉFAUT MODBUS";
+            couleur = rouge;
+            detail = "En attente d’un acquittement MQTT.";
+        }
+        else if (!lecture.connexion)
+        {
+            etat = "RELEVÉ INVALIDE";
+            couleur = jaune;
+            detail = "Nouvelle lecture en cours.";
+        }
+
+        std::printf("%s%s%s%s\n  Liaison Modbus  %s%s%s\n  %s\n",
+                    effacer, cyan, titre, normal, couleur, etat, normal, detail);
+
+        const bool mesuresDisponibles = !panneSimulee && active && lecture.connexion;
+        std::printf("\n  %sTENSIONS ET COURANTS%s\n", cyan, normal);
+        if (mesuresDisponibles)
+        {
+            std::printf("  A–Neutre %9.2f V      Courant A %9.2f A\n", lecture.VAN, lecture.IA);
+            std::printf("  B–Neutre %9.2f V      Courant B %9.2f A\n", lecture.VBN, lecture.IB);
+            std::printf("  A–B      %9.2f V\n", lecture.VAB);
+        }
+        else
+        {
+            std::puts("  A–Neutre         — V      Courant A         — A\n"
+                      "  B–Neutre         — V      Courant B         — A\n"
+                      "  A–B              — V");
+        }
+
+        std::printf("\n  %sPUISSANCE ET ÉNERGIE%s\n", cyan, normal);
+        if (mesuresDisponibles)
+        {
+            std::printf("  Puissance active      %9.2f kW\n"
+                        "  Facteur de puissance  %9.2f %%\n"
+                        "  Énergie cumulée       %9.2f kWh\n",
+                        lecture.KW, lecture.FP * 100.0, lecture.KWh);
+        }
+        else
+        {
+            std::puts("  Puissance active              — kW\n"
+                      "  Facteur de puissance          — %\n"
+                      "  Énergie cumulée               — kWh");
+        }
+
+        std::printf("\n  %sCOMMANDES%s\n", cyan, normal);
+        std::puts(demarrage ? "  [P] Test disponible après le démarrage"
+                            : "  [P] Simuler une panne Modbus / reprendre les lectures");
+        std::fflush(stdout);
+    };
+    afficher(PowerMeterReading{});
 
     while (true)
     {
         const char touche = clavier.kbhit() ? clavier.getch() : '\0';
-        const bool basculerPanne = touche == 'p' || touche == 'P';
+        const bool basculerPanne = !demarrage && (touche == 'p' || touche == 'P');
         if (basculerPanne)
         {
             panneSimulee = !panneSimulee;
@@ -80,6 +148,7 @@ int main(int argc, char *argv[])
 
             if (lecture.connexion && active)
             {
+                demarrage = false;
                 perdu = 0;
                 mqtt.envoyer("RAM/POWERMETER/ETATS/Van", lecture.VAN);
                 mqtt.envoyer("RAM/POWERMETER/ETATS/Ia", lecture.IA);
@@ -97,46 +166,20 @@ int main(int argc, char *argv[])
             }
         }
 
-        if (!panneSimulee || basculerPanne)
-        {
-            std::printf("%s%s%s%s\n", effacer, cyan, titre, normal);
-            if (panneSimulee)
-            {
-                std::printf("  %sPANNE MODBUS SIMULÉE%s\n", jaune, normal);
-            }
-            else if (!active)
-            {
-                std::printf("  %sDÉFAUT MODBUS%s\n"
-                            "  En attente d’un acquittement MQTT.\n", rouge, normal);
-            }
-            else if (!lecture.connexion)
-            {
-                std::printf("  %sRelevé Modbus incomplet ou invalide.%s\n", jaune, normal);
-            }
-            else
-            {
-                std::printf("  Liaison Modbus  %sEN SERVICE%s\n", vert, normal);
-                std::printf("\n  %sTENSIONS ET COURANTS%s\n", cyan, normal);
-                std::printf("  A-N %9.2f V       A %9.2f A\n", lecture.VAN, lecture.IA);
-                std::printf("  B-N %9.2f V       B %9.2f A\n", lecture.VBN, lecture.IB);
-                std::printf("  A-B %9.2f V\n", lecture.VAB);
-                std::printf("\n  %sPUISSANCE ET ÉNERGIE%s\n", cyan, normal);
-                std::printf("  Puissance active   %9.2f kW\n"
-                            "  Facteur de puissance %7.2f %%\n"
-                            "  Énergie            %9.2f kWh\n",
-                            lecture.KW, lecture.FP * 100.0, lecture.KWh);
-            }
-            std::fputs(touches, stdout);
-            std::fflush(stdout);
-        }
+        if (Horloge::now() >= finDemarrage)
+            demarrage = false;
 
-        usleep(200 * 1000);
-        if (perdu >= 3)
+        if (!demarrage && perdu >= 3)
         {
             perdu = 0;
             active = false;
             mqtt.envoyer("RAM/ALARMES/ETATS/ALR_CNX_POW", "ON");
         }
+
+        if (!panneSimulee || basculerPanne)
+            afficher(lecture);
+
+        usleep(200 * 1000);
         if (!active)
         {
             Mqtt::Message message;
